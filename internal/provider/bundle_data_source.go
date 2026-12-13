@@ -22,9 +22,11 @@ type bundleDataSourceModel struct {
 	ArtifactPath     types.String `tfsdk:"artifact_path"`
 	Base64SHA256     types.String `tfsdk:"base64sha256"`
 	Size             types.Int64  `tfsdk:"size"`
+	Runtime          types.String `tfsdk:"runtime"`
+	Handler          types.String `tfsdk:"handler"`
 }
 
-// NewBundleDataSource returns the embedded esbuild bundle data source.
+// NewBundleDataSource returns the Lambda bundle data source.
 func NewBundleDataSource() datasource.DataSource {
 	return &bundleDataSource{}
 }
@@ -35,7 +37,7 @@ func (d *bundleDataSource) Metadata(_ context.Context, req datasource.MetadataRe
 
 func (d *bundleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Bundles one JavaScript or TypeScript entrypoint with embedded esbuild and writes a deterministic Lambda ZIP artifact. No external bundler or Node.js installation is required for bundling.",
+		MarkdownDescription: "Builds a Lambda ZIP from JavaScript or TypeScript with embedded esbuild, or from a Rust binary entrypoint with Cargo.",
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
 				Required:            true,
@@ -43,7 +45,7 @@ func (d *bundleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 			},
 			"entrypoint": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "JavaScript or TypeScript entrypoint to bundle.",
+				MarkdownDescription: "JavaScript or TypeScript entrypoint, or a Cargo binary source (.rs) to compile for x86_64 Linux.",
 			},
 			"working_directory": schema.StringAttribute{
 				Optional:            true,
@@ -60,6 +62,14 @@ func (d *bundleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 			"base64sha256": schema.StringAttribute{
 				Computed:            true,
 				MarkdownDescription: "Base64-encoded SHA-256 hash suitable for `aws_lambda_function.source_code_hash`.",
+			},
+			"runtime": schema.StringAttribute{
+				Computed:            true,
+				MarkdownDescription: "Suggested Lambda runtime, `nodejs24.x` for JavaScript and TypeScript or `provided.al2023` for Rust.",
+			},
+			"handler": schema.StringAttribute{
+				Computed:            true,
+				MarkdownDescription: "Lambda handler, `index.handler` for JavaScript and TypeScript or `bootstrap` for Rust.",
 			},
 			"size": schema.Int64Attribute{
 				Computed:            true,
@@ -81,7 +91,7 @@ func (d *bundleDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 		Entrypoint:       config.Entrypoint.ValueString(),
 		WorkingDirectory: optionalString(config.WorkingDirectory),
 		OutputDirectory:  optionalString(config.OutputDirectory),
-	}, bundle.EsbuildRunner{})
+	})
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to package function", err.Error())
 		return
@@ -90,6 +100,8 @@ func (d *bundleDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	config.ArtifactPath = types.StringValue(result.ArtifactPath)
 	config.Base64SHA256 = types.StringValue(result.Base64SHA256)
 	config.Size = types.Int64Value(result.Size)
+	config.Runtime = types.StringValue(result.Runtime)
+	config.Handler = types.StringValue(result.Handler)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &config)...)
 }
 

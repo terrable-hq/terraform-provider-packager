@@ -1,28 +1,24 @@
 package bundle
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"io"
 	"path/filepath"
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
 )
 
-// EsbuildRunner compiles the bundler into the provider. It never invokes
-// Node.js, npm or an external executable, or loads JavaScript plugin configs.
-type EsbuildRunner struct{}
-
-func (EsbuildRunner) Run(ctx context.Context, request RunRequest) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+// buildNode uses embedded esbuild and never invokes Node.js, npm or plugins.
+func buildNode(ctx context.Context, entrypoint, workingDirectory, outputDirectory string) (payload, error) {
+	outputFile := filepath.Join(outputDirectory, "index.js")
 	build, err := api.Context(api.BuildOptions{
-		AbsWorkingDir: request.WorkingDirectory,
-		EntryPoints:   []string{request.Entrypoint},
-		Outfile:       request.OutputFile,
+		AbsWorkingDir: workingDirectory,
+		EntryPoints:   []string{entrypoint},
+		Outfile:       outputFile,
 		Bundle:        true,
 		Platform:      api.PlatformNode,
 		Format:        api.FormatCommonJS,
@@ -32,7 +28,7 @@ func (EsbuildRunner) Run(ctx context.Context, request RunRequest) error {
 		Write: false,
 	})
 	if err != nil {
-		return formatBuildErrors(err.Errors)
+		return payload{}, formatBuildErrors(err.Errors)
 	}
 	defer build.Dispose()
 	cancelled := make(chan struct{})
@@ -49,18 +45,21 @@ func (EsbuildRunner) Run(ctx context.Context, request RunRequest) error {
 
 	result := build.Rebuild()
 	if err := ctx.Err(); err != nil {
-		return err
+		return payload{}, err
 	}
 	if len(result.Errors) > 0 {
-		return formatBuildErrors(result.Errors)
+		return payload{}, formatBuildErrors(result.Errors)
 	}
-	if len(result.OutputFiles) != 1 || filepath.Clean(result.OutputFiles[0].Path) != filepath.Clean(request.OutputFile) {
-		return errors.New("esbuild must produce a single JavaScript bundle; CSS and additional assets are not supported")
+	if len(result.OutputFiles) != 1 || filepath.Clean(result.OutputFiles[0].Path) != filepath.Clean(outputFile) {
+		return payload{}, errors.New("esbuild must produce a single JavaScript bundle; CSS and additional assets are not supported")
 	}
-	if err := os.WriteFile(request.OutputFile, result.OutputFiles[0].Contents, 0o644); err != nil {
-		return fmt.Errorf("write esbuild bundle: %w", err)
-	}
-	return nil
+	return payload{
+		content: io.NopCloser(bytes.NewReader(result.OutputFiles[0].Contents)),
+		name:    "index.js",
+		mode:    0o644,
+		runtime: "nodejs24.x",
+		handler: "index.handler",
+	}, nil
 }
 
 func formatBuildErrors(messages []api.Message) error {

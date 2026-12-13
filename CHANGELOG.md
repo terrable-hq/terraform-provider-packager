@@ -1,5 +1,17 @@
 # Changelog
 
+## 13/12/2026
+
+- Build Rust Lambda handlers directly from Cargo binary sources, including
+  workspace members and explicit `[[bin]]` paths. Package a static Linux x86-64
+  executable as `bootstrap` for `provided.al2023`.
+- Expose `runtime` and `handler` on `packager_bundle` alongside the existing
+  artifact path, hash and size. JavaScript and TypeScript keep embedded esbuild.
+- Test Cargo package selection, failed builds, executable ZIP permissions and
+  repeat Terraform plans alongside the existing Node.js coverage.
+- Test Rust deployments from Windows, macOS and Ubuntu. Capture the AWS
+  provider's Lambda upload locally and invoke each ZIP on Linux x86-64 in CI.
+
 ## 30/08/2026
 
 - Replaced external Rolldown execution with esbuild v0.28.2 compiled into the

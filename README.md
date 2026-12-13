@@ -2,16 +2,16 @@
 
 [![CI](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/ci.yml/badge.svg)](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/ci.yml)
 
-Terrable Packager is an experimental Terraform provider for producing AWS
-Lambda deployment artifacts from JavaScript and TypeScript entrypoints.
+Terrable Packager is an experimental Terraform provider that builds AWS
+Lambda deployment ZIPs from JavaScript, TypeScript and Rust. The source file
+selects the build and the data source returns the matching Lambda settings.
 
-The provider embeds [esbuild](https://esbuild.github.io/) v0.28.2 through its
-Go API to create a CommonJS bundle for Node.js and places it in a deterministic
-ZIP archive. No external bundler or Node.js installation is needed for bundling.
-Generated artifacts are written to `.terrable/build` by default, keeping build output
-away from handler source files and making the whole directory safe to ignore.
+| Entrypoint | Build | ZIP contents | `runtime` | `handler` |
+| --- | --- | --- | --- | --- |
+| JavaScript or TypeScript | Embedded [esbuild](https://esbuild.github.io/) v0.28.2 | CommonJS `index.js` | `nodejs24.x` | `index.handler` |
+| Rust `.rs` | Cargo release build for Linux x86-64 | Executable `bootstrap` | `provided.al2023` | `bootstrap` |
 
-## Current contract
+## Package a handler
 
 ```hcl
 terraform {
@@ -32,71 +32,114 @@ resource "aws_lambda_function" "hello" {
   function_name    = "hello"
   filename         = data.packager_bundle.hello.artifact_path
   source_code_hash = data.packager_bundle.hello.base64sha256
+  runtime          = data.packager_bundle.hello.runtime
+  handler          = data.packager_bundle.hello.handler
 
-  # Remaining Lambda configuration omitted.
+  # Supply the execution role and other Lambda configuration here.
 }
 ```
 
-This writes:
+This writes `.terrable/build/hello.zip`. Add `.terrable/` to your project's
+`.gitignore`. To change the destination, set `output_directory` to an absolute
+path or a path relative to `working_directory`, such as `"build/lambda"`.
+The data source also reports the ZIP's `size` in bytes.
 
-```text
-.terrable/build/hello.zip
-```
+Terraform builds the ZIP when it reads the data source, usually during
+planning. If plan and apply run on different machines, preserve the ZIP at
+the same path or rebuild the plan on the apply runner.
 
-Add this to the consuming project's `.gitignore`:
+## Rust
 
-```gitignore
-.terrable/
-```
-
-### Choose another output directory
-
-`output_directory` may be absolute or relative to `working_directory`:
+Point `entrypoint` at a Cargo binary source. A Terrable API module with Rust
+support passes each handler's `source` through to Packager and selects the
+Lambda settings per function. You can mix Rust and Node.js in one API.
 
 ```hcl
-data "packager_bundle" "hello" {
-  name              = "hello"
-  entrypoint        = "src/hello.ts"
-  working_directory = path.root
-  output_directory  = "build/lambda"
+module "api" {
+  source   = "../terrable"
+  api_name = "my_api"
+
+  handlers = {
+    MailboxMessages = {
+      source = "./api/src/bin/mailbox-messages.rs"
+      http   = { GET = "/v1/mailbox/messages" }
+    }
+  }
 }
 ```
 
-The data source exposes:
+Install Rust and Cargo in the environment that runs Terraform, including
+inside a Terraform container. Add the Linux target once for that toolchain.
 
-- `artifact_path`: absolute path to the generated ZIP.
-- `base64sha256`: hash suitable for
-  `aws_lambda_function.source_code_hash`.
-- `size`: artifact size in bytes.
+```shell
+rustup target add x86_64-unknown-linux-musl
+```
 
-## Self-contained bundling
+Packager uses Cargo metadata to find the package and binary that own the
+source. This supports `src/main.rs`, `src/bin/*.rs`, workspaces and explicit
+`[[bin]]` paths. The Terraform name can differ from the Cargo binary name.
+A regular module or library file cannot serve as the entrypoint.
 
-`terraform init` downloads a provider binary that includes the bundler. There
-is no bundler executable lookup, runtime tool download, npm install, or
-JavaScript configuration/plugin execution inside the provider.
+Your binary must run a Lambda Runtime API client. For the HTTP API example,
+use [lambda_http](https://docs.rs/lambda_http/) in `api/Cargo.toml`.
 
-Your handler's imported packages must already be available, typically through
-your application's `npm ci` step. Node.js is needed for that installation and
-for running/testing the handler, but not for the provider's bundling step.
-Node built-ins stay external for the Lambda Node.js runtime. The current ZIP
-contract is one CommonJS `index.js` file (`index.handler` for a `handler` export).
-Native addons and extra assets are not automatically packaged; builds that
-emit multiple files, such as CSS, fail rather than silently dropping files.
-TypeScript is transpiled, not type-checked.
+```toml
+[package]
+name = "api"
+version = "0.1.0"
+edition = "2021"
 
-The data source writes its artifact when Terraform reads it, normally during
-planning. If plan and apply run on different machines, preserve
-`.terrable/build` between those stages or rebuild the plan on the apply runner.
+[dependencies]
+lambda_http = { version = "1", default-features = false, features = ["apigw_http"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+```
+
+A minimal `api/src/bin/mailbox-messages.rs` can echo the incoming route.
+
+```rust
+use lambda_http::{run, service_fn, Error, Request, Response};
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Error> {
+    run(service_fn(|event: Request| async move {
+        let body = format!("{} {} from Rust", event.method(), event.uri().path());
+        Ok::<_, Error>(
+            Response::builder()
+                .header("content-type", "text/plain")
+                .body(body)?,
+        )
+    }))
+    .await
+}
+```
+
+Cargo compiles just the selected binary and its dependencies in release mode.
+Builds use Rust's bundled `rust-lld` linker by default. Crates with native
+dependencies may require a musl cross-compiler and a custom
+`CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER`. The ZIP contains only the
+static executable. See [AWS's Rust deployment guide](https://docs.aws.amazon.com/lambda/latest/dg/rust-package.html)
+for the Lambda runtime contract.
+
+**Only plan trusted Rust projects.** Cargo can download dependencies, execute
+build scripts and procedural macros, and create or update `Cargo.lock`.
+Commit an up-to-date lockfile for repeatable builds and read-only source mounts.
+Packager keeps Cargo's build cache in `.cargo/` under `output_directory`.
+You only need the ZIP for a saved plan's apply.
+
+## JavaScript and TypeScript
+
+Export a function named `handler`. The embedded bundler runs without Node.js,
+npm or external tools. Install your application's dependencies before planning,
+typically with `npm ci`. Node built-ins stay external for the Lambda runtime.
+TypeScript is transpiled without type checking. Packager does not load
+JavaScript bundler plugins or bundle native addons. Builds producing multiple
+outputs, such as CSS, fail to prevent silently dropping assets.
 
 ## Development
 
-Requirements:
-
-- Go 1.25.8 or later.
-- Node.js only for the generated-handler runtime smoke test.
-- Terraform CLI for acceptance tests.
-
-Run the suite (no npm dependencies are needed for provider development):
+Use Go 1.25.8 or later. The integration suite also needs Node.js and Rust
+with the Linux target above. Acceptance tests need the Terraform CLI and
+the same Rust toolchain.
 
 ```shell
 make test
@@ -104,28 +147,67 @@ make test-integration
 make test-acceptance
 ```
 
-`make test` exercises the real embedded bundler with an empty `PATH`, including
-TypeScript, local imports, installed-package imports, errors and reproducibility.
-`make test-integration` builds the TypeScript fixture with an empty `PATH`, then
-uses an explicitly located Node.js executable to invoke the generated handler
-and assert its response. Node is a test oracle, not a bundling dependency.
+The Node.js smoke test bundles the TypeScript fixture with an empty `PATH`
+and invokes the generated handler in Node.js. The Rust integration test
+builds a workspace with duplicate binary names and checks dependency changes
+and failed builds. The Terraform acceptance suite checks ZIP contents, mode,
+hash, size, runtime, handler and an empty repeat plan for both languages.
 
-Before opening a pull request, run the same aggregate gate used by GitHub
-Actions:
+Run `make ci` for the local test suite, formatting, race detection, `go vet`
+and provider compilation.
 
-```shell
-make ci
+### Cross-platform Rust deployment test
+
+GitHub Actions also tests the [Rust HTTP fixture](tests/rust/api) on native
+Windows, macOS and Ubuntu runners. Each host builds the provider, runs
+`terraform plan` and applies the saved plan. The real AWS provider sends
+`CreateFunction` to a local test server using dummy credentials. The test
+checks the runtime, handler and architecture, then compares the uploaded
+ZIP byte for byte with the one produced during planning.
+
+Separate Linux x86-64 jobs download each captured ZIP, verify its original
+`bootstrap` permissions and invoke it in AWS's Lambda runtime emulator.
+Each invocation must return HTTP 200 and `GET /v1/mailbox/messages from Rust`.
+These checks exercise deployment requests and runtime behaviour. They do
+not create cloud resources or test AWS permissions.
+
+To capture an upload locally, install the development tools above and run
+the following from the repository root. Terraform and Cargo need network
+access to fetch the AWS provider and the fixture's locked dependencies.
+
+```powershell
+$env:PACKAGER_RUST_ZIP = Join-Path $env:TEMP "MailboxMessages.zip"
+go test ./tests/rust -count=1 -v -timeout=15m
 ```
 
-This checks formatting, runs the Go suite with the race detector, runs
-`go vet`, compiles the provider, executes the generated handler, and runs
-Terraform Plugin Testing acceptance cases over protocol v6. The acceptance
-suite verifies both default and custom output directories, independently
-inspects each generated ZIP, checks its hash and size, and requires a repeated
-plan to be empty. Acceptance cases run without external build tools on `PATH`.
+On macOS or Linux, you can also invoke the result using Docker with Linux
+x86-64 support, Python 3 and `unzip`.
 
-For local Terraform development, build the binary and configure a Terraform
-CLI `dev_overrides` entry for `terrable-hq/packager`.
+```shell
+export PACKAGER_RUST_ZIP="$PWD/MailboxMessages.zip"
+go test ./tests/rust -count=1 -v -timeout=15m
+bash tests/rust/invoke.sh "$PACKAGER_RUST_ZIP"
+```
+
+### Try an unreleased provider
+
+Run `make build` here and `terraform init` in the consuming project. For
+local testing with the Rust-capable Terrable module, initialization can
+still select Packager 0.2.0. Use a separate Terraform CLI configuration
+file such as `packager-dev.tfrc` to run plans with the local binary.
+
+```hcl
+provider_installation {
+  dev_overrides {
+    "terrable-hq/packager" = "/absolute/path/to/terraform-provider-packager"
+  }
+  direct {}
+}
+```
+
+Point the override at the directory containing the executable. Run
+`TF_CLI_CONFIG_FILE="$PWD/packager-dev.tfrc" terraform plan` from the consuming
+project. The released 0.2.0 provider alone cannot build Rust handlers.
 
 ## Releases
 

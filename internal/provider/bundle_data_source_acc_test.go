@@ -2,7 +2,9 @@ package provider
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -10,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -19,18 +20,65 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 )
 
-func TestAccBundleDataSourceDefaultOutput(t *testing.T) {
-	workingDirectory := prepareAcceptanceFixture(t)
+type acceptanceFixture struct {
+	directory  string
+	entrypoint string
+	runtime    string
+	handler    string
+	check      resource.CheckResourceAttrWithFunc
+}
 
-	expectedArtifact := filepath.Join(workingDirectory, ".terrable", "build", "acceptance.zip")
-	config := acceptanceBundleConfig(workingDirectory, "")
+var nodeFixture = acceptanceFixture{
+	directory:  "basic",
+	entrypoint: "src/handler.ts",
+	runtime:    "nodejs24.x",
+	handler:    "index.handler",
+	check:      checkNodeArtifact,
+}
+
+func TestAccBundleDataSourceDefaultOutput(t *testing.T) {
+	testAccBundle(t, nodeFixture, "")
+}
+
+func TestAccBundleDataSourceCustomOutput(t *testing.T) {
+	testAccBundle(t, nodeFixture, "artifacts/lambda")
+}
+
+func TestAccBundleDataSourceRust(t *testing.T) {
+	testAccBundle(t, acceptanceFixture{
+		directory:  "rust",
+		entrypoint: "./api/src/bin/mailbox-messages.rs",
+		runtime:    "provided.al2023",
+		handler:    "bootstrap",
+		check:      checkRustArtifact,
+	}, "")
+}
+
+func testAccBundle(t *testing.T, fixture acceptanceFixture, outputDirectory string) {
+	t.Helper()
+	if os.Getenv("TF_ACC") != "1" {
+		t.Skip("set TF_ACC=1 to run Terraform acceptance tests")
+	}
+	if fixture.directory == "basic" {
+		hideBuildTools(t)
+	}
+	workingDirectory := t.TempDir()
+	source := filepath.Join("..", "..", "tests", "fixtures", fixture.directory)
+	if err := os.CopyFS(workingDirectory, os.DirFS(source)); err != nil {
+		t.Fatalf("copy fixture: %v", err)
+	}
+	config := acceptanceBundleConfig(workingDirectory, fixture.entrypoint, outputDirectory)
+	if outputDirectory == "" {
+		outputDirectory = ".terrable/build"
+	}
+	expectedArtifact := filepath.Join(workingDirectory, outputDirectory, "acceptance.zip")
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: acceptanceProviderFactories(),
 		Steps: []resource.TestStep{
 			{
 				Config: config,
-				Check:  acceptanceBundleChecks(expectedArtifact),
+				Check:  acceptanceBundleChecks(expectedArtifact, fixture),
 			},
 			{
 				Config: config,
@@ -42,26 +90,8 @@ func TestAccBundleDataSourceDefaultOutput(t *testing.T) {
 	})
 }
 
-func TestAccBundleDataSourceCustomOutput(t *testing.T) {
-	workingDirectory := prepareAcceptanceFixture(t)
-
-	expectedArtifact := filepath.Join(workingDirectory, "artifacts", "lambda", "acceptance.zip")
-	resource.Test(t, resource.TestCase{
-		ProtoV6ProviderFactories: acceptanceProviderFactories(),
-		Steps: []resource.TestStep{
-			{
-				Config: acceptanceBundleConfig(workingDirectory, "artifacts/lambda"),
-				Check:  acceptanceBundleChecks(expectedArtifact),
-			},
-		},
-	})
-}
-
-func prepareAcceptanceFixture(t *testing.T) string {
+func hideBuildTools(t *testing.T) {
 	t.Helper()
-	if os.Getenv("TF_ACC") != "1" {
-		t.Skip("set TF_ACC=1 to run Terraform acceptance tests")
-	}
 	// Terraform remains a test prerequisite, but no Node.js, npm or bundler
 	// executable is visible while the provider packages the fixture.
 	terraformPath := os.Getenv("TF_ACC_TERRAFORM_PATH")
@@ -78,16 +108,6 @@ func prepareAcceptanceFixture(t *testing.T) string {
 	}
 	t.Setenv("TF_ACC_TERRAFORM_PATH", terraformPath)
 	t.Setenv("PATH", t.TempDir())
-
-	repositoryRoot, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	workingDirectory := t.TempDir()
-	copyAcceptanceFixture(t, repositoryRoot, workingDirectory)
-
-	return workingDirectory
 }
 
 func acceptanceProviderFactories() map[string]func() (tfprotov6.ProviderServer, error) {
@@ -96,7 +116,7 @@ func acceptanceProviderFactories() map[string]func() (tfprotov6.ProviderServer, 
 	}
 }
 
-func acceptanceBundleConfig(workingDirectory, outputDirectory string) string {
+func acceptanceBundleConfig(workingDirectory, entrypoint, outputDirectory string) string {
 	outputConfiguration := ""
 	if outputDirectory != "" {
 		outputConfiguration = fmt.Sprintf("  output_directory  = %q\n", outputDirectory)
@@ -105,7 +125,7 @@ func acceptanceBundleConfig(workingDirectory, outputDirectory string) string {
 	return fmt.Sprintf(`
 data "packager_bundle" "handler" {
   name              = "acceptance"
-  entrypoint        = "src/handler.ts"
+  entrypoint        = %q
   working_directory = %q
 %s
 }
@@ -113,15 +133,19 @@ data "packager_bundle" "handler" {
 resource "terraform_data" "bundle" {
   input = {
     artifact_path = data.packager_bundle.handler.artifact_path
-    base64sha256   = data.packager_bundle.handler.base64sha256
-    size           = data.packager_bundle.handler.size
+    base64sha256  = data.packager_bundle.handler.base64sha256
+    size          = data.packager_bundle.handler.size
+    runtime       = data.packager_bundle.handler.runtime
+    handler       = data.packager_bundle.handler.handler
   }
 }
-`, filepath.ToSlash(workingDirectory), outputConfiguration)
+`, entrypoint, filepath.ToSlash(workingDirectory), outputConfiguration)
 }
 
-func acceptanceBundleChecks(expectedArtifact string) resource.TestCheckFunc {
+func acceptanceBundleChecks(expectedArtifact string, fixture acceptanceFixture) resource.TestCheckFunc {
 	return resource.ComposeAggregateTestCheckFunc(
+		resource.TestCheckResourceAttr("data.packager_bundle.handler", "runtime", fixture.runtime),
+		resource.TestCheckResourceAttr("data.packager_bundle.handler", "handler", fixture.handler),
 		resource.TestCheckResourceAttr(
 			"data.packager_bundle.handler",
 			"artifact_path",
@@ -130,7 +154,7 @@ func acceptanceBundleChecks(expectedArtifact string) resource.TestCheckFunc {
 		resource.TestCheckResourceAttrWith(
 			"data.packager_bundle.handler",
 			"artifact_path",
-			checkAcceptanceArtifact,
+			fixture.check,
 		),
 		resource.TestCheckResourceAttrWith(
 			"data.packager_bundle.handler",
@@ -145,46 +169,57 @@ func acceptanceBundleChecks(expectedArtifact string) resource.TestCheckFunc {
 	)
 }
 
-func copyAcceptanceFixture(t *testing.T, repositoryRoot, workingDirectory string) {
-	t.Helper()
-
-	for _, filename := range []string{"handler.ts", "message.ts"} {
-		sourcePath := filepath.Join(repositoryRoot, "tests", "fixtures", "basic", "src", filename)
-		contents, err := os.ReadFile(sourcePath)
-		if err != nil {
-			t.Fatalf("read fixture %q: %v", sourcePath, err)
-		}
-		destinationPath := filepath.Join(workingDirectory, "src", filename)
-		if err := os.MkdirAll(filepath.Dir(destinationPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(destinationPath, contents, 0o644); err != nil {
-			t.Fatalf("write fixture %q: %v", destinationPath, err)
-		}
-	}
-}
-
-func checkAcceptanceArtifact(path string) error {
+func readAcceptanceArtifact(path, name string, mode os.FileMode) ([]byte, error) {
 	archive, err := zip.OpenReader(path)
 	if err != nil {
-		return fmt.Errorf("open generated artifact: %w", err)
+		return nil, fmt.Errorf("open generated artifact: %w", err)
 	}
 	defer archive.Close()
 
-	if len(archive.File) != 1 || archive.File[0].Name != "index.js" {
-		return fmt.Errorf("archive entries = %#v, want one index.js entry", archive.File)
+	if len(archive.File) != 1 || archive.File[0].Name != name {
+		return nil, fmt.Errorf("archive entries = %#v, want one %s entry", archive.File, name)
+	}
+	if got := archive.File[0].Mode(); got != mode {
+		return nil, fmt.Errorf("%s mode = %v, want %v", name, got, mode)
 	}
 	entry, err := archive.File[0].Open()
 	if err != nil {
-		return fmt.Errorf("open index.js: %w", err)
+		return nil, fmt.Errorf("open %s: %w", name, err)
 	}
 	defer entry.Close()
-	contents, err := io.ReadAll(entry)
+	return io.ReadAll(entry)
+}
+
+func checkNodeArtifact(path string) error {
+	contents, err := readAcceptanceArtifact(path, "index.js", 0o644)
 	if err != nil {
-		return fmt.Errorf("read index.js: %w", err)
+		return err
 	}
-	if !strings.Contains(string(contents), "Hello from Terrable") {
+	if !bytes.Contains(contents, []byte("Hello from Terrable")) {
 		return fmt.Errorf("index.js does not contain the bundled fixture")
+	}
+	return nil
+}
+
+func checkRustArtifact(path string) error {
+	contents, err := readAcceptanceArtifact(path, "bootstrap", 0o755)
+	if err != nil {
+		return err
+	}
+	binary, err := elf.NewFile(bytes.NewReader(contents))
+	if err != nil {
+		return fmt.Errorf("read bootstrap ELF: %w", err)
+	}
+	if binary.Machine != elf.EM_X86_64 || binary.Class != elf.ELFCLASS64 {
+		return fmt.Errorf("bootstrap architecture = %s %s, want x86_64", binary.Machine, binary.Class)
+	}
+	for _, prog := range binary.Progs {
+		if prog.Type == elf.PT_INTERP {
+			return fmt.Errorf("bootstrap depends on a dynamic loader")
+		}
+	}
+	if !bytes.Contains(contents, []byte("Mailbox messages from Terrable")) {
+		return fmt.Errorf("bootstrap does not contain the requested Cargo binary")
 	}
 	return nil
 }

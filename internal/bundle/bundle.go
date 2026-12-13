@@ -26,17 +26,14 @@ type Request struct {
 	OutputDirectory  string
 }
 
-// RunRequest describes the JavaScript bundle the runner must produce before it
-// is placed in a deterministic Lambda ZIP archive.
-type RunRequest struct {
-	Entrypoint       string
-	OutputFile       string
-	WorkingDirectory string
-}
-
-// Runner produces the JavaScript bundle consumed by Build.
-type Runner interface {
-	Run(context.Context, RunRequest) error
+// A Lambda ZIP contains one file. Its deployment settings travel with the
+// contents so the caller does not need to infer them from the source again.
+type payload struct {
+	content io.ReadCloser
+	name    string
+	mode    os.FileMode
+	runtime string
+	handler string
 }
 
 // Result contains the deployable artifact and the hash expected by
@@ -45,12 +42,14 @@ type Result struct {
 	ArtifactPath string
 	Base64SHA256 string
 	Size         int64
+	Runtime      string
+	Handler      string
 }
 
 // Build bundles one entrypoint and writes a deterministic ZIP artifact.
-func Build(ctx context.Context, request Request, runner Runner) (Result, error) {
-	if runner == nil {
-		return Result{}, errors.New("bundle runner is required")
+func Build(ctx context.Context, request Request) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
 	}
 	if !validArtifactName.MatchString(request.Name) {
 		return Result{}, fmt.Errorf("artifact name %q must contain only letters, numbers, dots, underscores, or hyphens", request.Name)
@@ -99,80 +98,64 @@ func Build(ctx context.Context, request Request, runner Runner) (Result, error) 
 		return Result{}, fmt.Errorf("create output directory %q: %w", outputDirectory, err)
 	}
 
-	stagingDirectory, err := os.MkdirTemp(outputDirectory, ".packager-build-")
-	if err != nil {
-		return Result{}, fmt.Errorf("create staging directory: %w", err)
+	var file payload
+	if filepath.Ext(entrypoint) == ".rs" {
+		file, err = buildRust(ctx, entrypoint, outputDirectory)
+	} else {
+		file, err = buildNode(ctx, entrypoint, workingDirectory, outputDirectory)
 	}
-	defer os.RemoveAll(stagingDirectory)
-
-	bundlePath := filepath.Join(stagingDirectory, "index.js")
-	if err := runner.Run(ctx, RunRequest{
-		Entrypoint:       entrypoint,
-		OutputFile:       bundlePath,
-		WorkingDirectory: workingDirectory,
-	}); err != nil {
+	if err != nil {
 		return Result{}, fmt.Errorf("bundle %q: %w", entrypoint, err)
 	}
-	if _, err := os.Stat(bundlePath); err != nil {
-		return Result{}, fmt.Errorf("inspect generated bundle %q: %w", bundlePath, err)
-	}
+	defer file.content.Close()
 
 	artifactPath := filepath.Join(outputDirectory, request.Name+".zip")
-	if err := writeDeterministicArchive(bundlePath, artifactPath); err != nil {
-		return Result{}, err
-	}
-
-	artifact, err := os.ReadFile(artifactPath)
-	if err != nil {
-		return Result{}, fmt.Errorf("read artifact %q: %w", artifactPath, err)
-	}
-	hash := sha256.Sum256(artifact)
-
-	return Result{
-		ArtifactPath: artifactPath,
-		Base64SHA256: base64.StdEncoding.EncodeToString(hash[:]),
-		Size:         int64(len(artifact)),
-	}, nil
+	return writeDeterministicArchive(ctx, file, artifactPath)
 }
 
-func writeDeterministicArchive(bundlePath, artifactPath string) (returnErr error) {
+func writeDeterministicArchive(ctx context.Context, file payload, artifactPath string) (Result, error) {
 	temporaryArtifact, err := os.CreateTemp(filepath.Dir(artifactPath), ".packager-artifact-*.zip")
 	if err != nil {
-		return fmt.Errorf("create temporary artifact: %w", err)
+		return Result{}, fmt.Errorf("create temporary artifact: %w", err)
 	}
 	temporaryPath := temporaryArtifact.Name()
-	defer func() {
-		_ = temporaryArtifact.Close()
-		if returnErr != nil {
-			_ = os.Remove(temporaryPath)
-		}
-	}()
+	defer os.Remove(temporaryPath)
+	defer temporaryArtifact.Close()
 
-	bundleFile, err := os.Open(bundlePath)
-	if err != nil {
-		return fmt.Errorf("open generated bundle: %w", err)
-	}
-	defer bundleFile.Close()
-
-	archiveWriter := zip.NewWriter(temporaryArtifact)
-	header := &zip.FileHeader{Name: "index.js", Method: zip.Deflate}
-	header.SetMode(0o644)
+	// Compute the deployment hash while compressing, before publishing the ZIP.
+	hash := sha256.New()
+	archiveWriter := zip.NewWriter(io.MultiWriter(temporaryArtifact, hash))
+	header := &zip.FileHeader{Name: file.name, Method: zip.Deflate}
+	header.SetMode(file.mode)
 	header.Modified = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 	entryWriter, err := archiveWriter.CreateHeader(header)
 	if err != nil {
-		return fmt.Errorf("create archive entry: %w", err)
+		return Result{}, fmt.Errorf("create archive entry: %w", err)
 	}
-	if _, err := io.Copy(entryWriter, bundleFile); err != nil {
-		return fmt.Errorf("write archive entry: %w", err)
+	if _, err := io.Copy(entryWriter, file.content); err != nil {
+		return Result{}, fmt.Errorf("write archive entry: %w", err)
 	}
 	if err := archiveWriter.Close(); err != nil {
-		return fmt.Errorf("finish archive: %w", err)
+		return Result{}, fmt.Errorf("finish archive: %w", err)
+	}
+	info, err := temporaryArtifact.Stat()
+	if err != nil {
+		return Result{}, fmt.Errorf("inspect artifact: %w", err)
 	}
 	if err := temporaryArtifact.Close(); err != nil {
-		return fmt.Errorf("close artifact: %w", err)
+		return Result{}, fmt.Errorf("close artifact: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
 	}
 	if err := os.Rename(temporaryPath, artifactPath); err != nil {
-		return fmt.Errorf("replace artifact %q: %w", artifactPath, err)
+		return Result{}, fmt.Errorf("replace artifact %q: %w", artifactPath, err)
 	}
-	return nil
+	return Result{
+		ArtifactPath: artifactPath,
+		Base64SHA256: base64.StdEncoding.EncodeToString(hash.Sum(nil)),
+		Size:         info.Size(),
+		Runtime:      file.runtime,
+		Handler:      file.handler,
+	}, nil
 }

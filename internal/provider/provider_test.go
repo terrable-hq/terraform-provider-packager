@@ -4,8 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	frameworkprovider "github.com/hashicorp/terraform-plugin-framework/provider"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
 func TestProviderExposesBundleDataSource(t *testing.T) {
@@ -62,14 +64,23 @@ func TestBundleDataSourceSchemaContract(t *testing.T) {
 		}
 	}
 
-	computed := []string{"artifact_path", "base64sha256", "size"}
-	for _, name := range computed {
+	computed := map[string]attr.Type{
+		"artifact_path": types.StringType,
+		"base64sha256":  types.StringType,
+		"size":          types.Int64Type,
+		"runtime":       types.StringType,
+		"handler":       types.StringType,
+	}
+	for name, want := range computed {
 		attribute, ok := response.Schema.Attributes[name]
 		if !ok {
 			t.Fatalf("schema is missing computed attribute %q", name)
 		}
 		if !attribute.IsComputed() {
 			t.Fatalf("attribute %q is not computed", name)
+		}
+		if got := attribute.GetType(); !got.Equal(want) {
+			t.Fatalf("attribute %q type = %v, want %v", name, got, want)
 		}
 	}
 }
