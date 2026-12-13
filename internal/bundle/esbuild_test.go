@@ -57,7 +57,7 @@ export const handler = (): string => basename(message + suffix);
 	writeSource(t, root, "node_modules/fixture-dependency/package.json", `{"name":"fixture-dependency","main":"index.js"}`)
 	writeSource(t, root, "node_modules/fixture-dependency/index.js", `exports.suffix = " dependency bundled";`)
 	request := Request{Name: "handler", Entrypoint: "src/handler.ts", WorkingDirectory: root}
-	first, err := Build(context.Background(), request, EsbuildRunner{})
+	first, err := Build(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ export const handler = (): string => basename(message + suffix);
 			t.Errorf("bundle still contains %q", unexpected)
 		}
 	}
-	second, err := Build(context.Background(), request, EsbuildRunner{})
+	second, err := Build(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestEmbeddedBuildReportsErrorsAndPreservesArtifact(t *testing.T) {
 			writeSource(t, root, ".terrable/build/handler.zip", "previous artifact")
 			_, err := Build(context.Background(), Request{
 				Name: "handler", Entrypoint: "src/handler.ts", WorkingDirectory: root,
-			}, EsbuildRunner{})
+			})
 			if err == nil || !strings.Contains(err.Error(), test.diagnostic) {
 				t.Fatalf("error = %v, want %q", err, test.diagnostic)
 			}
@@ -127,7 +127,7 @@ func TestEmbeddedBuildHonoursCancellation(t *testing.T) {
 	writeSource(t, root, "handler.ts", `export const handler = () => "ok";`)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := Build(ctx, Request{Name: "handler", Entrypoint: "handler.ts", WorkingDirectory: root}, EsbuildRunner{})
+	_, err := Build(ctx, Request{Name: "handler", Entrypoint: "handler.ts", WorkingDirectory: root})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context cancellation", err)
 	}

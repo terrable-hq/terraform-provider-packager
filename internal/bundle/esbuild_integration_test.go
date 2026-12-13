@@ -31,7 +31,7 @@ func TestEmbeddedBundleExecutesInNode(t *testing.T) {
 		Entrypoint:       "tests/fixtures/basic/src/handler.ts",
 		WorkingDirectory: repositoryRoot,
 		OutputDirectory:  t.TempDir(),
-	}, EsbuildRunner{})
+	})
 	if err != nil {
 		t.Fatalf("Build returned an error: %v", err)
 	}

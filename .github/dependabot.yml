@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # CodeQL requires init and analyze to run the same version.
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action/*"
 
   - package-ecosystem: gomod
     directory: /

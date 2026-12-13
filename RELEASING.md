@@ -20,17 +20,20 @@ when upgrading.
 4. Add the corresponding ASCII-armored public key to the Terraform Registry's
    signing keys for the `terrable-hq` namespace.
 
-Only the signing job uses the `publish` environment. It starts after both the
-full CI/acceptance gate and the unsigned cross-platform snapshot job pass.
+Only the signing job uses the `publish` environment. It starts after the
+CI suite, the Rust deployment and invocation matrix and the unsigned
+cross-platform snapshot job pass. Each build host must produce a working
+Linux x86-64 Lambda ZIP. See the [local deployment test](README.md#cross-platform-rust-deployment-test).
 Before approving it, verify that the tag points at the reviewed commit and
 that its release workflow and GoReleaser configuration are expected.
 
 ## Local checks
 
-Install GoReleaser v2.18.0, Go, Terraform, and Node.js (only for the runtime
-smoke test), then run:
+Install GoReleaser v2.18.0, Go, Terraform, Node.js for the runtime smoke test,
+and Rust with Cargo for the cross-compilation tests.
 
 ```shell
+rustup target add x86_64-unknown-linux-musl
 make ci
 make release-check
 make release-snapshot
@@ -78,9 +81,10 @@ releases are ingested through the Registry webhook. The Terraform provider
 source address remains `terrable-hq/packager` despite the GitHub repository's
 `terraform-provider-` prefix.
 
-esbuild is compiled into every platform's Go provider binary. Node.js and
-external bundlers are not required for packaging. Consumers must still make
-their handler's application dependencies available before Terraform runs.
+esbuild is compiled into every platform's Go provider binary. JavaScript and
+TypeScript bundling requires no local Node.js installation. Consumers must make
+their imported application packages available before Terraform runs. Rust
+handlers require Cargo and the Linux musl target on the Terraform runner.
 The embedded bundler's licence is included in `THIRD-PARTY-NOTICES.md`.
 
 See [HashiCorp's provider publishing guide](https://developer.hashicorp.com/terraform/registry/providers/publishing)
