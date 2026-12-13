@@ -78,11 +78,11 @@ jobs:
       - name: Install Rust target for Lambda builds
         run: rustup target add x86_64-unknown-linux-musl
 
-      - name: Test Rust packaging and repeat plans
+      - name: Test Node and Rust project configuration and repeat plans
         env:
           PACKAGER_INTEGRATION: '1'
           TF_ACC: '1'
-        run: go test ./internal/bundle ./internal/provider -run '^Test(Rust|AccBundleDataSourceRust)' -count=1 -v
+        run: go test ./internal/bundle ./internal/provider -run '^Test(Node|Rust|AccBundleDataSource)' -count=1 -v
 
       - name: Apply with the AWS provider against a local Lambda endpoint
         env:

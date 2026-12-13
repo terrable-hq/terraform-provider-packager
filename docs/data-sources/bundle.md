@@ -39,6 +39,15 @@ without requiring Node.js. Install imported dependencies before planning.
 Node built-ins stay external. Native addons and additional assets are unsupported.
 Builds that emit multiple files fail.
 
+Packager looks for the nearest `package.json` starting in the entrypoint's
+directory. Its `engines.node` range sets the esbuild syntax target to the
+minimum supported Node version. For example, `"^20.10.0 || >=22"` targets
+20.10.0. If the first manifest omits the range, no manifest exists, or
+the range has no minimum above zero, esbuild keeps its default target.
+Invalid or unsatisfiable ranges fail the build. TypeScript path aliases
+still come from `tsconfig.json`. This setting cannot supply missing Node
+APIs or change the Lambda runtime.
+
 For Rust, use a `.rs` file that Cargo identifies as a binary target, such as
 `src/main.rs`, `src/bin/messages.rs` or a path configured in `[[bin]]`.
 The binary must implement the Lambda Runtime API, typically through
@@ -46,6 +55,13 @@ The binary must implement the Lambda Runtime API, typically through
 `rustup target add x86_64-unknown-linux-musl` in the Terraform environment.
 Packager builds the selected binary in release mode and writes an executable
 `bootstrap` at the ZIP root. Use Lambda's default `x86_64` architecture.
+
+Cargo reads project and workspace settings, including `[profile.release]`
+and `.cargo/config.toml`. rustup honours `rust-toolchain.toml`. Packager
+sets the build directory and Linux musl target explicitly. To override
+the default `rust-lld` linker, set `linker` in the exact
+`[target.x86_64-unknown-linux-musl]` table or set
+`CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER`.
 
 Terraform reads this data source during planning when inputs are known.
 Only plan trusted Rust code. Cargo can execute build scripts and procedural

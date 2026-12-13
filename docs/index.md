@@ -15,9 +15,11 @@ TypeScript and Rust. Build output defaults to `.terrable/build`. Add
 
 JavaScript and TypeScript use embedded esbuild. Install imported packages
 before running Terraform, typically with `npm ci`. Bundling requires no local
-Node.js installation. The ZIP contains CommonJS `index.js`.
+Node.js installation. The nearest `package.json` can set the minimum Node
+syntax target through `engines.node`. The ZIP contains CommonJS `index.js`.
 
-Rust uses Cargo to build a static Linux x86-64 `bootstrap` executable.
+Rust uses the project's Cargo release profile to build a static Linux
+x86-64 `bootstrap` executable.
 Install Cargo and the `x86_64-unknown-linux-musl` Rust target where Terraform
 runs. Point `entrypoint` at a Cargo binary source such as
 `./api/src/bin/mailbox-messages.rs`. Only plan trusted projects because

@@ -14,21 +14,26 @@ import (
 
 // buildNode uses embedded esbuild and never invokes Node.js, npm or plugins.
 func buildNode(ctx context.Context, entrypoint, workingDirectory, outputDirectory string) (payload, error) {
+	engines, err := nodeEngines(entrypoint)
+	if err != nil {
+		return payload{}, err
+	}
 	outputFile := filepath.Join(outputDirectory, "index.js")
-	build, err := api.Context(api.BuildOptions{
+	build, buildErr := api.Context(api.BuildOptions{
 		AbsWorkingDir: workingDirectory,
 		EntryPoints:   []string{entrypoint},
 		Outfile:       outputFile,
 		Bundle:        true,
 		Platform:      api.PlatformNode,
+		Engines:       engines,
 		Format:        api.FormatCommonJS,
 		LogLevel:      api.LogLevelSilent,
 		// Inspect outputs before writing: the ZIP contract is exactly index.js.
 		// In particular, never silently discard a generated CSS or asset file.
 		Write: false,
 	})
-	if err != nil {
-		return payload{}, formatBuildErrors(err.Errors)
+	if buildErr != nil {
+		return payload{}, formatBuildErrors(buildErr.Errors)
 	}
 	defer build.Dispose()
 	cancelled := make(chan struct{})

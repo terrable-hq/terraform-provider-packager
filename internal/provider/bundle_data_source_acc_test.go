@@ -40,6 +40,47 @@ func TestAccBundleDataSourceCustomOutput(t *testing.T) {
 	testAccBundle(t, nodeFixture, "artifacts/lambda")
 }
 
+func TestAccBundleDataSourceNodeEngineChange(t *testing.T) {
+	if os.Getenv("TF_ACC") != "1" {
+		t.Skip("set TF_ACC=1 to run Terraform acceptance tests")
+	}
+	hideBuildTools(t)
+	root := t.TempDir()
+	source := `exports.handler = event => { event.name ??= "visitor"; return event.name; };`
+	if err := os.WriteFile(filepath.Join(root, "handler.js"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	setEngine := func(version string) func() {
+		return func() {
+			manifest := fmt.Sprintf(`{"engines":{"node":%q}}`, version)
+			if err := os.WriteFile(filepath.Join(root, "package.json"), []byte(manifest), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Only package.json changes between plans. The HCL and source stay fixed.
+	config := acceptanceBundleConfig(root, "handler.js", "")
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acceptanceProviderFactories(),
+		Steps: []resource.TestStep{
+			{Config: config, PreConfig: setEngine("14.x")},
+			{
+				Config:    config,
+				PreConfig: setEngine(">=22"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("terraform_data.bundle", plancheck.ResourceActionUpdate)},
+				},
+			},
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
+}
+
 func TestAccBundleDataSourceRust(t *testing.T) {
 	testAccBundle(t, acceptanceFixture{
 		directory:  "rust",

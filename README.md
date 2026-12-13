@@ -123,11 +123,18 @@ async fn main() -> Result<(), Error> {
 }
 ```
 
-Cargo compiles just the selected binary and its dependencies in release mode.
-Builds use Rust's bundled `rust-lld` linker by default. Crates with native
-dependencies may require a musl cross-compiler and a custom
-`CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER`. The ZIP contains only the
-static executable. See [AWS's Rust deployment guide](https://docs.aws.amazon.com/lambda/latest/dg/rust-package.html)
+Cargo builds the selected binary from its package directory. It reads
+`Cargo.toml`, the workspace's `[profile.release]` and applicable
+`.cargo/config.toml` files. With rustup, you can pin the compiler in
+`rust-toolchain.toml` and include `targets = ["x86_64-unknown-linux-musl"]`
+under `[toolchain]`. Packager always requests that Linux target and its own
+build directory, even if your local Cargo defaults differ.
+
+The default linker is Rust's bundled `rust-lld`. For native dependencies,
+set `linker` under `[target.x86_64-unknown-linux-musl]` in
+`.cargo/config.toml`, or set `CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER`.
+Use the exact target for a custom linker because Cargo rejects overlapping
+`cfg` linker rules. See [AWS's Rust deployment guide](https://docs.aws.amazon.com/lambda/latest/dg/rust-package.html)
 for the Lambda runtime contract.
 
 **Only plan trusted Rust projects.** Cargo can download dependencies, execute
@@ -145,6 +152,28 @@ TypeScript is transpiled without type checking. Packager does not load
 JavaScript bundler plugins or bundle native addons. Builds producing multiple
 outputs, such as CSS, fail to prevent silently dropping assets.
 
+### Node.js compatibility
+
+Packager walks up from the handler's directory to the nearest `package.json`.
+Set `engines.node` there to target the lowest Node version your project supports.
+
+```json
+{
+  "engines": { "node": "^20.19.0 || >=22.12.0" }
+}
+```
+
+This example targets Node 20.19.0. Each package in a monorepo can declare its
+own range. Discovery stops at the first manifest even if it omits `engines.node`.
+Without a minimum (for example, `*` or `<24`), esbuild keeps its default
+syntax target. Invalid or unsatisfiable ranges fail the build.
+
+esbuild still reads `tsconfig.json` for options such as path aliases.
+Its TypeScript `target` setting doesn't select the Node version. Changing
+`engines.node` can change the ZIP hash on the next plan. It only controls
+syntax transforms. Choose a compatible Lambda runtime in Terraform and
+ensure it provides the APIs your code uses.
+
 ## Development
 
 Use Go 1.25.8 or later. The integration suite also needs Node.js and Rust
@@ -158,10 +187,10 @@ make test-acceptance
 ```
 
 The Node.js smoke test bundles the TypeScript fixture with an empty `PATH`
-and invokes the generated handler in Node.js. The Rust integration test
-builds a workspace with duplicate binary names and checks dependency changes
-and failed builds. The Terraform acceptance suite checks ZIP contents, mode,
-hash, size and an empty repeat plan for both languages.
+and invokes the generated handler in Node.js. Rust integration tests cover
+workspace packages, release settings, linker overrides and failed builds.
+Terraform acceptance tests check the ZIP contents, mode, hash and size,
+an update after changing only `engines.node`, and empty repeat plans.
 
 Run `make ci` for the local test suite, formatting, race detection, `go vet`
 and provider compilation.

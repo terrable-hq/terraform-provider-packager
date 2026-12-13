@@ -2,6 +2,11 @@
 
 ## 13/12/2026
 
+- Use the nearest `package.json` file's `engines.node` range to target Node
+  syntax for JavaScript and TypeScript. Existing projects with a minimum
+  version may see a new ZIP hash. Invalid ranges fail the build.
+- Honour Rust project and workspace build settings, including target-specific
+  linkers, while keeping the deployment target fixed to Linux x86-64 musl.
 - Build Rust Lambda handlers directly from Cargo binary sources, including
   workspace members and explicit `[[bin]]` paths. Package a static Linux x86-64
   executable as `bootstrap` for `provided.al2023`.

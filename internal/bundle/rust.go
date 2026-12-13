@@ -38,9 +38,12 @@ func buildRust(ctx context.Context, entrypoint, outputDirectory string) (payload
 	// packages can build binaries with identical names in parallel.
 	key := sha256.Sum256([]byte(bin.manifest))
 	targetDir := filepath.Join(outputDirectory, ".cargo", fmt.Sprintf("%x", key[:12]))
+	// Cargo gives an exact target linker from the project or environment
+	// precedence over a cfg match. Otherwise use Rust's cross-platform linker.
+	const fallbackLinker = `target.'cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "musl"))'.linker = "rust-lld"`
 	_, err = cargo(ctx, filepath.Dir(bin.manifest), "build", "--release",
 		"--manifest-path", bin.manifest, "--package", bin.packageName, "--bin", bin.name,
-		"--target", rustTarget, "--target-dir", targetDir)
+		"--target", rustTarget, "--target-dir", targetDir, "--config", fallbackLinker)
 	if err != nil {
 		return payload{}, err
 	}
@@ -109,12 +112,6 @@ func cargo(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd.Dir = dir
 	// A cancelled build script may still hold Cargo's output pipes open.
 	cmd.WaitDelay = 2 * time.Second
-	// Use Rust's bundled linker even when the host compiler targets macOS
-	// or Windows. Allow projects with native dependencies to supply their own.
-	const linker = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER"
-	if os.Getenv(linker) == "" {
-		cmd.Env = append(cmd.Environ(), linker+"=rust-lld")
-	}
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
