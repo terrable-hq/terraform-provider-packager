@@ -3,6 +3,7 @@ module github.com/terrable-hq/terraform-provider-packager
 go 1.25.8
 
 require (
+	deps.dev/util/semver v0.0.0-20261210221507-d305aa4f6a17
 	github.com/evanw/esbuild v0.28.2
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
 	github.com/hashicorp/terraform-plugin-go v0.31.0

@@ -57,10 +57,10 @@ release:
     - glob: terraform-registry-manifest.json
       name_template: '{{ .ProjectName }}_{{ .Version }}_manifest.json'
   header: |
-    Terraform provider for packaging JavaScript and TypeScript Lambda handlers.
-    esbuild is compiled into the provider. No Node.js or external bundler is
-    needed for packaging. Install the handler's application dependencies before
-    running Terraform; package installation and native addons are not handled.
+    Terraform provider for packaging JavaScript, TypeScript and Rust Lambda handlers.
+    JavaScript and TypeScript use embedded esbuild. Install imported application
+    packages before planning. Rust handlers require Cargo and the
+    x86_64-unknown-linux-musl target in the Terraform environment.
 
 changelog:
   disable: true

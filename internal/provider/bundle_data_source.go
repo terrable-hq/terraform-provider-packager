@@ -24,7 +24,7 @@ type bundleDataSourceModel struct {
 	Size             types.Int64  `tfsdk:"size"`
 }
 
-// NewBundleDataSource returns the embedded esbuild bundle data source.
+// NewBundleDataSource returns the Lambda bundle data source.
 func NewBundleDataSource() datasource.DataSource {
 	return &bundleDataSource{}
 }
@@ -35,7 +35,7 @@ func (d *bundleDataSource) Metadata(_ context.Context, req datasource.MetadataRe
 
 func (d *bundleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Bundles one JavaScript or TypeScript entrypoint with embedded esbuild and writes a deterministic Lambda ZIP artifact. No external bundler or Node.js installation is required for bundling.",
+		MarkdownDescription: "Builds a Lambda ZIP from JavaScript or TypeScript with embedded esbuild, or from a Rust binary entrypoint with Cargo.",
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
 				Required:            true,
@@ -43,7 +43,7 @@ func (d *bundleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 			},
 			"entrypoint": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "JavaScript or TypeScript entrypoint to bundle.",
+				MarkdownDescription: "JavaScript or TypeScript entrypoint, or a Cargo binary source (.rs) to compile for x86_64 Linux.",
 			},
 			"working_directory": schema.StringAttribute{
 				Optional:            true,
@@ -81,7 +81,7 @@ func (d *bundleDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 		Entrypoint:       config.Entrypoint.ValueString(),
 		WorkingDirectory: optionalString(config.WorkingDirectory),
 		OutputDirectory:  optionalString(config.OutputDirectory),
-	}, bundle.EsbuildRunner{})
+	})
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to package function", err.Error())
 		return

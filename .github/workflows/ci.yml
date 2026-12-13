@@ -31,11 +31,14 @@ jobs:
           cache-dependency-path: go.sum
 
       # Node executes the generated handler in the runtime smoke test only.
-      # Bundling and Terraform acceptance tests run with an empty PATH.
+      # JavaScript/TypeScript bundling tests run with an empty PATH.
       - name: Set up Node.js for runtime smoke test
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
+
+      - name: Install Rust target for Lambda builds
+        run: rustup target add x86_64-unknown-linux-musl
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
@@ -45,6 +48,79 @@ jobs:
 
       - name: Run CI checks
         run: make ci
+
+  rust-deploy:
+    name: Rust deployment from ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: &rust-hosts [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.14.6
+          terraform_wrapper: false
+
+      - name: Install Rust target for Lambda builds
+        run: rustup target add x86_64-unknown-linux-musl
+
+      - name: Test Node and Rust project configuration and repeat plans
+        env:
+          PACKAGER_INTEGRATION: '1'
+          TF_ACC: '1'
+        run: go test ./internal/bundle ./internal/provider -run '^Test(Node|Rust|AccBundleDataSource)' -count=1 -v
+
+      - name: Apply with the AWS provider against a local Lambda endpoint
+        env:
+          PACKAGER_RUST_ZIP: ${{ runner.temp }}/MailboxMessages.zip
+        run: go test ./tests/rust -count=1 -v -timeout=15m
+
+      - name: Save the exact ZIP received by Lambda
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-${{ matrix.host }}
+          path: ${{ runner.temp }}/MailboxMessages.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  rust-invoke:
+    name: Invoke ${{ matrix.host }} ZIP on Linux x86-64
+    needs: rust-deploy
+    strategy:
+      fail-fast: false
+      matrix:
+        host: *rust-hosts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the deployment ZIP
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-${{ matrix.host }}
+          path: deployment
+
+      - name: Invoke the packaged handler in the Lambda runtime emulator
+        run: bash tests/rust/invoke.sh deployment/MailboxMessages.zip
 
   release-snapshot:
     name: Release snapshot
@@ -63,7 +139,7 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: Install GoReleaser
-        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.18.0
           install-only: true

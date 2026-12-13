@@ -2,44 +2,85 @@
 page_title: "packager_bundle Data Source - Terrable Packager"
 subcategory: ""
 description: |-
-  Bundles a JavaScript or TypeScript entrypoint into a deterministic AWS Lambda ZIP artifact.
+  Package a JavaScript, TypeScript or Rust entrypoint into an AWS Lambda ZIP.
 ---
 
 # packager_bundle (Data Source)
 
-Bundles one JavaScript or TypeScript entrypoint with embedded esbuild and
-creates a deterministic AWS Lambda ZIP artifact containing CommonJS `index.js`.
-No external bundler or Node.js installation is required for bundling. Imported
-application dependencies must already be installed. Node built-ins remain
-external; native addons and extra asset files are not automatically packaged.
-Builds producing additional files (such as CSS) fail instead of omitting them.
-
-Packaging happens when Terraform reads the data source, normally during
-planning. CI systems that separate plan and apply should preserve the
-configured output directory between runners.
+Builds one AWS Lambda ZIP from the supplied entrypoint and returns its path,
+hash and size. The ZIP uses fixed timestamps and permissions for a stable
+hash given identical compiled contents. Configure the runtime and handler
+on `aws_lambda_function` or let the Terrable API module select them.
 
 ## Example usage
 
 ```terraform
-data "packager_bundle" "handler" {
-  name              = "handler"
-  entrypoint        = "src/handler.ts"
+data "packager_bundle" "messages" {
+  name              = "MailboxMessages"
+  entrypoint        = "./api/src/bin/mailbox-messages.rs"
   working_directory = path.root
-  output_directory  = ".terrable/build"
+}
+
+resource "aws_lambda_function" "messages" {
+  function_name    = "MailboxMessages"
+  role             = aws_iam_role.messages.arn
+  filename         = data.packager_bundle.messages.artifact_path
+  source_code_hash = data.packager_bundle.messages.base64sha256
+  runtime          = "provided.al2023"
+  handler          = "bootstrap"
 }
 ```
 
+For JavaScript or TypeScript, use an entrypoint such as `"./api/messages.ts"`
+that exports `handler`. Set the Lambda resource's `runtime` to your chosen
+Node.js runtime and `handler` to `"index.handler"`.
+Embedded esbuild creates a single CommonJS `index.js`
+without requiring Node.js. Install imported dependencies before planning.
+Node built-ins stay external. Native addons and additional assets are unsupported.
+Builds that emit multiple files fail.
+
+Packager looks for the nearest `package.json` starting in the entrypoint's
+directory. Its `engines.node` range sets the esbuild syntax target to the
+minimum supported Node version. For example, `"^20.10.0 || >=22"` targets
+20.10.0. If the first manifest omits the range, no manifest exists, or
+the range has no minimum above zero, esbuild keeps its default target.
+Invalid or unsatisfiable ranges fail the build. TypeScript path aliases
+still come from `tsconfig.json`. This setting cannot supply missing Node
+APIs or change the Lambda runtime.
+
+For Rust, use a `.rs` file that Cargo identifies as a binary target, such as
+`src/main.rs`, `src/bin/messages.rs` or a path configured in `[[bin]]`.
+The binary must implement the Lambda Runtime API, typically through
+`lambda_http` or `lambda_runtime`. Install Cargo and run
+`rustup target add x86_64-unknown-linux-musl` in the Terraform environment.
+Packager builds the selected binary in release mode and writes an executable
+`bootstrap` at the ZIP root. Use Lambda's default `x86_64` architecture.
+
+Cargo reads project and workspace settings, including `[profile.release]`
+and `.cargo/config.toml`. rustup honours `rust-toolchain.toml`. Packager
+sets the build directory and Linux musl target explicitly. To override
+the default `rust-lld` linker, set `linker` in the exact
+`[target.x86_64-unknown-linux-musl]` table or set
+`CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER`.
+
+Terraform reads this data source during planning when inputs are known.
+Only plan trusted Rust code. Cargo can execute build scripts and procedural
+macros, download dependencies and update `Cargo.lock`. Commit a current
+lockfile for read-only sources. Cargo's build cache is under
+`output_directory/.cargo`. If plan and apply run on separate machines,
+preserve the ZIP at the same path between runners.
+
 ## Arguments
 
-- `name` (required): artifact filename without the `.zip` extension.
-- `entrypoint` (required): JavaScript or TypeScript entrypoint.
-- `working_directory` (optional): base directory for relative paths. Defaults
-  to the Terraform process working directory.
-- `output_directory` (optional): artifact directory. Defaults to
-  `.terrable/build` beneath `working_directory`.
+- `name` (required) sets the artifact filename without the `.zip` extension.
+- `entrypoint` (required) selects the handler source file.
+- `working_directory` (optional) resolves relative paths and defaults to
+  the Terraform process working directory.
+- `output_directory` (optional) selects the artifact directory and defaults
+  to `.terrable/build` beneath `working_directory`.
 
 ## Attributes
 
-- `artifact_path`: absolute path to the generated ZIP artifact.
-- `base64sha256`: base64-encoded SHA-256 artifact hash.
-- `size`: artifact size in bytes.
+- `artifact_path` is the absolute path to the generated ZIP.
+- `base64sha256` is the base64-encoded SHA-256 hash of the ZIP.
+- `size` is the artifact size in bytes.

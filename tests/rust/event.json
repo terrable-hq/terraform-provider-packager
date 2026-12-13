@@ -1,0 +1,23 @@
+{
+  "version": "2.0",
+  "routeKey": "GET /v1/mailbox/messages",
+  "rawPath": "/v1/mailbox/messages",
+  "rawQueryString": "",
+  "headers": { "host": "local.test" },
+  "requestContext": {
+    "accountId": "123456789012",
+    "apiId": "local",
+    "http": {
+      "method": "GET",
+      "path": "/v1/mailbox/messages",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "127.0.0.1",
+      "userAgent": "test"
+    },
+    "requestId": "local",
+    "routeKey": "GET /v1/mailbox/messages",
+    "stage": "$default",
+    "timeEpoch": 0
+  },
+  "isBase64Encoded": false
+}

@@ -1,23 +1,29 @@
 ---
 page_title: "Terrable Packager Provider"
 description: |-
-  Package JavaScript and TypeScript Lambda handlers with embedded esbuild, keeping build artifacts separate from source files.
+  Package JavaScript, TypeScript and Rust Lambda handlers into deployment ZIPs.
 ---
 
 # Terrable Packager Provider
 
-The Terrable Packager provider builds JavaScript and TypeScript Lambda handlers
-with embedded esbuild and produces deterministic ZIP artifacts. Build output defaults
-to `.terrable/build`, which can be ignored with one `.terrable/` entry in your
-project's `.gitignore`.
+Terrable Packager builds one AWS Lambda deployment ZIP per handler. Each
+entrypoint selects its own build, so one project can mix JavaScript,
+TypeScript and Rust. Build output defaults to `.terrable/build`. Add
+`.terrable/` to your project's `.gitignore`.
 
 ## Requirements
 
-The bundler is compiled into the provider: no external bundler or Node.js is
-required for packaging. Install your handler's imported application packages
-before running Terraform (typically with `npm ci`). Package installation,
-JavaScript bundler plugins/configuration and native-addon packaging are not
-performed by this provider. Lambda still needs its Node.js runtime.
+JavaScript and TypeScript use embedded esbuild. Install imported packages
+before running Terraform, typically with `npm ci`. Bundling requires no local
+Node.js installation. The nearest `package.json` can set the minimum Node
+syntax target through `engines.node`. The ZIP contains CommonJS `index.js`.
+
+Rust uses the project's Cargo release profile to build a static Linux
+x86-64 `bootstrap` executable.
+Install Cargo and the `x86_64-unknown-linux-musl` Rust target where Terraform
+runs. Point `entrypoint` at a Cargo binary source such as
+`./api/src/bin/mailbox-messages.rs`. Only plan trusted projects because
+Cargo can download dependencies and execute build scripts during planning.
 
 ## Example usage
 
@@ -38,11 +44,12 @@ data "packager_bundle" "handler" {
 }
 ```
 
-Use `artifact_path` as a Lambda resource's `filename`, and `base64sha256` as its
-`source_code_hash`. The ZIP contains a CommonJS `index.js` file; a handler
-exported as `handler` uses the Lambda handler setting `index.handler`.
+The [bundle data source](data-sources/bundle.md) returns `artifact_path`,
+`base64sha256` and `size`. Use the path as the Lambda resource's `filename`
+and the hash as its `source_code_hash`. Terrable or your own
+`aws_lambda_function` resource sets the Lambda `runtime` and `handler`.
 
 Packaging runs when Terraform reads the data source, normally during planning.
-Preserve the output directory if plan and apply run on separate machines.
+Preserve the ZIP at the same path if plan and apply run on separate machines.
 
 The provider has no provider-level configuration arguments.
