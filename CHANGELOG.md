@@ -1,5 +1,22 @@
 # Changelog
 
+## 13/12/2026
+
+- Use the nearest `package.json` file's `engines.node` range to target Node
+  syntax for JavaScript and TypeScript. Existing projects with a minimum
+  version may see a new ZIP hash. Invalid ranges fail the build.
+- Honour Rust project and workspace build settings, including target-specific
+  linkers, while keeping the deployment target fixed to Linux x86-64 musl.
+- Build Rust Lambda handlers directly from Cargo binary sources, including
+  workspace members and explicit `[[bin]]` paths. Package a static Linux x86-64
+  executable as `bootstrap` for `provided.al2023`.
+- Keep the existing `packager_bundle` outputs for all languages. Terrable or
+  the calling Lambda resource sets the runtime and handler.
+- Test Cargo package selection, failed builds, executable ZIP permissions and
+  repeat Terraform plans alongside the existing Node.js coverage.
+- Test Rust deployments from Windows, macOS and Ubuntu. Capture the AWS
+  provider's Lambda upload locally and invoke each ZIP on Linux x86-64 in CI.
+
 ## 30/08/2026
 
 - Replaced external Rolldown execution with esbuild v0.28.2 compiled into the
