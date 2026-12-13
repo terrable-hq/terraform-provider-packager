@@ -2,6 +2,8 @@
 
 ## 13/12/2026
 
+- Update `golang.org/x/net` to 0.65.0 for HTTP/2 and hostname handling
+  security fixes. Building Packager now requires Go 1.26.12 or later.
 - Use the nearest `package.json` file's `engines.node` range to target Node
   syntax for JavaScript and TypeScript. Existing projects with a minimum
   version may see a new ZIP hash. Invalid ranges fail the build.

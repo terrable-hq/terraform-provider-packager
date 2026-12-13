@@ -176,7 +176,7 @@ ensure it provides the APIs your code uses.
 
 ## Development
 
-Use Go 1.25.8 or later. The integration suite also needs Node.js and Rust
+Use Go 1.26.12 or later. The integration suite also needs Node.js and Rust
 with the Linux target above. Acceptance tests need the Terraform CLI and
 the same Rust toolchain.
 
