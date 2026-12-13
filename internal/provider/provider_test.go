@@ -68,8 +68,11 @@ func TestBundleDataSourceSchemaContract(t *testing.T) {
 		"artifact_path": types.StringType,
 		"base64sha256":  types.StringType,
 		"size":          types.Int64Type,
-		"runtime":       types.StringType,
-		"handler":       types.StringType,
+	}
+	for name, attribute := range response.Schema.Attributes {
+		if _, expected := computed[name]; attribute.IsComputed() && !expected {
+			t.Errorf("unexpected computed attribute %q", name)
+		}
 	}
 	for name, want := range computed {
 		attribute, ok := response.Schema.Attributes[name]

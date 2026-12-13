@@ -4,12 +4,14 @@
 
 Terrable Packager is an experimental Terraform provider that builds AWS
 Lambda deployment ZIPs from JavaScript, TypeScript and Rust. The source file
-selects the build and the data source returns the matching Lambda settings.
+selects the build. The `packager_bundle` data source returns the ZIP's path,
+SHA-256 hash and size. Terrable or your own `aws_lambda_function` resource
+sets the Lambda runtime and handler.
 
-| Entrypoint | Build | ZIP contents | `runtime` | `handler` |
-| --- | --- | --- | --- | --- |
-| JavaScript or TypeScript | Embedded [esbuild](https://esbuild.github.io/) v0.28.2 | CommonJS `index.js` | `nodejs24.x` | `index.handler` |
-| Rust `.rs` | Cargo release build for Linux x86-64 | Executable `bootstrap` | `provided.al2023` | `bootstrap` |
+| Entrypoint | Build | ZIP contents |
+| --- | --- | --- |
+| JavaScript or TypeScript | Embedded [esbuild](https://esbuild.github.io/) v0.28.2 | CommonJS `index.js` |
+| Rust `.rs` | Cargo release build for Linux x86-64 | Executable `bootstrap` |
 
 ## Package a handler
 
@@ -22,6 +24,10 @@ terraform {
   }
 }
 
+variable "node_runtime" {
+  type = string
+}
+
 data "packager_bundle" "hello" {
   name              = "hello"
   entrypoint        = "src/hello.ts"
@@ -32,8 +38,8 @@ resource "aws_lambda_function" "hello" {
   function_name    = "hello"
   filename         = data.packager_bundle.hello.artifact_path
   source_code_hash = data.packager_bundle.hello.base64sha256
-  runtime          = data.packager_bundle.hello.runtime
-  handler          = data.packager_bundle.hello.handler
+  runtime          = var.node_runtime
+  handler          = "index.handler"
 
   # Supply the execution role and other Lambda configuration here.
 }
@@ -67,6 +73,10 @@ module "api" {
   }
 }
 ```
+
+If you manage the Lambda directly, set `runtime = "provided.al2023"` and
+`handler = "bootstrap"` on the [Lambda resource](docs/data-sources/bundle.md#example-usage)
+and use the default `x86_64` architecture.
 
 Install Rust and Cargo in the environment that runs Terraform, including
 inside a Terraform container. Add the Linux target once for that toolchain.
@@ -151,7 +161,7 @@ The Node.js smoke test bundles the TypeScript fixture with an empty `PATH`
 and invokes the generated handler in Node.js. The Rust integration test
 builds a workspace with duplicate binary names and checks dependency changes
 and failed builds. The Terraform acceptance suite checks ZIP contents, mode,
-hash, size, runtime, handler and an empty repeat plan for both languages.
+hash, size and an empty repeat plan for both languages.
 
 Run `make ci` for the local test suite, formatting, race detection, `go vet`
 and provider compilation.

@@ -26,14 +26,11 @@ type Request struct {
 	OutputDirectory  string
 }
 
-// A Lambda ZIP contains one file. Its deployment settings travel with the
-// contents so the caller does not need to infer them from the source again.
+// payload describes the single file at the root of the ZIP.
 type payload struct {
 	content io.ReadCloser
 	name    string
 	mode    os.FileMode
-	runtime string
-	handler string
 }
 
 // Result contains the deployable artifact and the hash expected by
@@ -42,8 +39,6 @@ type Result struct {
 	ArtifactPath string
 	Base64SHA256 string
 	Size         int64
-	Runtime      string
-	Handler      string
 }
 
 // Build bundles one entrypoint and writes a deterministic ZIP artifact.
@@ -155,7 +150,5 @@ func writeDeterministicArchive(ctx context.Context, file payload, artifactPath s
 		ArtifactPath: artifactPath,
 		Base64SHA256: base64.StdEncoding.EncodeToString(hash.Sum(nil)),
 		Size:         info.Size(),
-		Runtime:      file.runtime,
-		Handler:      file.handler,
 	}, nil
 }

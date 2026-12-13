@@ -58,8 +58,6 @@ func buildRust(ctx context.Context, entrypoint, outputDirectory string) (payload
 		content: file,
 		name:    "bootstrap",
 		mode:    0o755,
-		runtime: "provided.al2023",
-		handler: "bootstrap",
 	}, nil
 }
 

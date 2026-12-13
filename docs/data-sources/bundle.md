@@ -7,10 +7,10 @@ description: |-
 
 # packager_bundle (Data Source)
 
-Builds one AWS Lambda ZIP. Packager selects the build from the source file
-and returns the runtime and handler settings for that artifact. The ZIP
-uses fixed timestamps and permissions for a stable hash given identical
-compiled contents.
+Builds one AWS Lambda ZIP from the supplied entrypoint and returns its path,
+hash and size. The ZIP uses fixed timestamps and permissions for a stable
+hash given identical compiled contents. Configure the runtime and handler
+on `aws_lambda_function` or let the Terrable API module select them.
 
 ## Example usage
 
@@ -26,13 +26,15 @@ resource "aws_lambda_function" "messages" {
   role             = aws_iam_role.messages.arn
   filename         = data.packager_bundle.messages.artifact_path
   source_code_hash = data.packager_bundle.messages.base64sha256
-  runtime          = data.packager_bundle.messages.runtime
-  handler          = data.packager_bundle.messages.handler
+  runtime          = "provided.al2023"
+  handler          = "bootstrap"
 }
 ```
 
 For JavaScript or TypeScript, use an entrypoint such as `"./api/messages.ts"`
-that exports `handler`. Embedded esbuild creates a single CommonJS `index.js`
+that exports `handler`. Set the Lambda resource's `runtime` to your chosen
+Node.js runtime and `handler` to `"index.handler"`.
+Embedded esbuild creates a single CommonJS `index.js`
 without requiring Node.js. Install imported dependencies before planning.
 Node built-ins stay external. Native addons and additional assets are unsupported.
 Builds that emit multiple files fail.
@@ -66,5 +68,3 @@ preserve the ZIP at the same path between runners.
 - `artifact_path` is the absolute path to the generated ZIP.
 - `base64sha256` is the base64-encoded SHA-256 hash of the ZIP.
 - `size` is the artifact size in bytes.
-- `runtime` is `provided.al2023` for Rust and `nodejs24.x` for JavaScript or TypeScript.
-- `handler` is `bootstrap` for Rust and `index.handler` for JavaScript or TypeScript.

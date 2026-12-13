@@ -38,6 +38,6 @@ resource "aws_lambda_function" "messages" {
   role             = "arn:aws:iam::123456789012:role/test"
   filename         = data.packager_bundle.messages.artifact_path
   source_code_hash = data.packager_bundle.messages.base64sha256
-  runtime          = data.packager_bundle.messages.runtime
-  handler          = data.packager_bundle.messages.handler
+  runtime          = "provided.al2023"
+  handler          = "bootstrap"
 }

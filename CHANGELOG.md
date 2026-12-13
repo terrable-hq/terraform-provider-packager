@@ -5,8 +5,8 @@
 - Build Rust Lambda handlers directly from Cargo binary sources, including
   workspace members and explicit `[[bin]]` paths. Package a static Linux x86-64
   executable as `bootstrap` for `provided.al2023`.
-- Expose `runtime` and `handler` on `packager_bundle` alongside the existing
-  artifact path, hash and size. JavaScript and TypeScript keep embedded esbuild.
+- Keep the existing `packager_bundle` outputs for all languages. Terrable or
+  the calling Lambda resource sets the runtime and handler.
 - Test Cargo package selection, failed builds, executable ZIP permissions and
   repeat Terraform plans alongside the existing Node.js coverage.
 - Test Rust deployments from Windows, macOS and Ubuntu. Capture the AWS

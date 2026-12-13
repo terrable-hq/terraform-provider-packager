@@ -34,9 +34,6 @@ func TestBuildUsesTerrableBuildDirectoryByDefault(t *testing.T) {
 	if result.ArtifactPath != expectedArtifact {
 		t.Fatalf("artifact path = %q, want %q", result.ArtifactPath, expectedArtifact)
 	}
-	if result.Runtime != "nodejs24.x" || result.Handler != "index.handler" {
-		t.Fatalf("unexpected Node deployment settings: %+v", result)
-	}
 	if result.Base64SHA256 == "" {
 		t.Fatal("expected a base64 SHA-256 hash")
 	}

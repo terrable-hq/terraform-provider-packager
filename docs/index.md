@@ -42,9 +42,10 @@ data "packager_bundle" "handler" {
 }
 ```
 
-Use `artifact_path` as a Lambda resource's `filename` and `base64sha256` as its
-`source_code_hash`. The [bundle data source](data-sources/bundle.md) also
-returns the matching Lambda `runtime` and `handler`.
+The [bundle data source](data-sources/bundle.md) returns `artifact_path`,
+`base64sha256` and `size`. Use the path as the Lambda resource's `filename`
+and the hash as its `source_code_hash`. Terrable or your own
+`aws_lambda_function` resource sets the Lambda `runtime` and `handler`.
 
 Packaging runs when Terraform reads the data source, normally during planning.
 Preserve the ZIP at the same path if plan and apply run on separate machines.

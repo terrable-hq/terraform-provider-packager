@@ -57,8 +57,6 @@ func buildNode(ctx context.Context, entrypoint, workingDirectory, outputDirector
 		content: io.NopCloser(bytes.NewReader(result.OutputFiles[0].Contents)),
 		name:    "index.js",
 		mode:    0o644,
-		runtime: "nodejs24.x",
-		handler: "index.handler",
 	}, nil
 }
 

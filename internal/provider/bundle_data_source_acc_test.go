@@ -23,16 +23,12 @@ import (
 type acceptanceFixture struct {
 	directory  string
 	entrypoint string
-	runtime    string
-	handler    string
 	check      resource.CheckResourceAttrWithFunc
 }
 
 var nodeFixture = acceptanceFixture{
 	directory:  "basic",
 	entrypoint: "src/handler.ts",
-	runtime:    "nodejs24.x",
-	handler:    "index.handler",
 	check:      checkNodeArtifact,
 }
 
@@ -48,8 +44,6 @@ func TestAccBundleDataSourceRust(t *testing.T) {
 	testAccBundle(t, acceptanceFixture{
 		directory:  "rust",
 		entrypoint: "./api/src/bin/mailbox-messages.rs",
-		runtime:    "provided.al2023",
-		handler:    "bootstrap",
 		check:      checkRustArtifact,
 	}, "")
 }
@@ -78,7 +72,7 @@ func testAccBundle(t *testing.T, fixture acceptanceFixture, outputDirectory stri
 		Steps: []resource.TestStep{
 			{
 				Config: config,
-				Check:  acceptanceBundleChecks(expectedArtifact, fixture),
+				Check:  acceptanceBundleChecks(expectedArtifact, fixture.check),
 			},
 			{
 				Config: config,
@@ -135,17 +129,13 @@ resource "terraform_data" "bundle" {
     artifact_path = data.packager_bundle.handler.artifact_path
     base64sha256  = data.packager_bundle.handler.base64sha256
     size          = data.packager_bundle.handler.size
-    runtime       = data.packager_bundle.handler.runtime
-    handler       = data.packager_bundle.handler.handler
   }
 }
 `, entrypoint, filepath.ToSlash(workingDirectory), outputConfiguration)
 }
 
-func acceptanceBundleChecks(expectedArtifact string, fixture acceptanceFixture) resource.TestCheckFunc {
+func acceptanceBundleChecks(expectedArtifact string, checkArtifact resource.CheckResourceAttrWithFunc) resource.TestCheckFunc {
 	return resource.ComposeAggregateTestCheckFunc(
-		resource.TestCheckResourceAttr("data.packager_bundle.handler", "runtime", fixture.runtime),
-		resource.TestCheckResourceAttr("data.packager_bundle.handler", "handler", fixture.handler),
 		resource.TestCheckResourceAttr(
 			"data.packager_bundle.handler",
 			"artifact_path",
@@ -154,7 +144,7 @@ func acceptanceBundleChecks(expectedArtifact string, fixture acceptanceFixture) 
 		resource.TestCheckResourceAttrWith(
 			"data.packager_bundle.handler",
 			"artifact_path",
-			fixture.check,
+			checkArtifact,
 		),
 		resource.TestCheckResourceAttrWith(
 			"data.packager_bundle.handler",

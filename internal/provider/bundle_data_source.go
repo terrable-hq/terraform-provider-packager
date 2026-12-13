@@ -22,8 +22,6 @@ type bundleDataSourceModel struct {
 	ArtifactPath     types.String `tfsdk:"artifact_path"`
 	Base64SHA256     types.String `tfsdk:"base64sha256"`
 	Size             types.Int64  `tfsdk:"size"`
-	Runtime          types.String `tfsdk:"runtime"`
-	Handler          types.String `tfsdk:"handler"`
 }
 
 // NewBundleDataSource returns the Lambda bundle data source.
@@ -63,14 +61,6 @@ func (d *bundleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				Computed:            true,
 				MarkdownDescription: "Base64-encoded SHA-256 hash suitable for `aws_lambda_function.source_code_hash`.",
 			},
-			"runtime": schema.StringAttribute{
-				Computed:            true,
-				MarkdownDescription: "Suggested Lambda runtime, `nodejs24.x` for JavaScript and TypeScript or `provided.al2023` for Rust.",
-			},
-			"handler": schema.StringAttribute{
-				Computed:            true,
-				MarkdownDescription: "Lambda handler, `index.handler` for JavaScript and TypeScript or `bootstrap` for Rust.",
-			},
 			"size": schema.Int64Attribute{
 				Computed:            true,
 				MarkdownDescription: "Artifact size in bytes.",
@@ -100,8 +90,6 @@ func (d *bundleDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	config.ArtifactPath = types.StringValue(result.ArtifactPath)
 	config.Base64SHA256 = types.StringValue(result.Base64SHA256)
 	config.Size = types.Int64Value(result.Size)
-	config.Runtime = types.StringValue(result.Runtime)
-	config.Handler = types.StringValue(result.Handler)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &config)...)
 }
 
