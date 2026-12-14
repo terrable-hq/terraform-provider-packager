@@ -10,6 +10,13 @@ on:
       artifact_id:
         type: string
         required: true
+    secrets:
+      GPG_PRIVATE_KEY:
+        required: true
+      PASSPHRASE:
+        required: true
+      RELEASE_APP_PRIVATE_KEY:
+        required: true
 
 permissions:
   contents: read
