@@ -11,6 +11,7 @@ import unittest
 
 
 REPO = "terrable-hq/terraform-provider-packager"
+WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
 SHA = "a" * 40
 TAG = "v0.3.1"
 REF = "refs/tags/" + TAG
@@ -36,7 +37,7 @@ esac
 
 
 def inline_step(name):
-    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
+    workflow = WORKFLOWS / "release.yml"
     step = workflow.read_text().split(f"- name: {name}\n", 1)[1]
     block = step.split("shell: python\n        run: |\n", 1)[1]
     return textwrap.dedent(re.split(r"(?m)^ {0,8}\S", block, 1)[0])
@@ -54,6 +55,18 @@ def make_assets(root):
             (assets / name).write_bytes(content)
             sums.write(f"{hashlib.sha256(content).hexdigest()}  {name}\n")
     return assets
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_publish_environment_secrets_are_passed_by_name(self):
+        caller = (WORKFLOWS / "ci.yml").read_text().split("\n  release:\n", 1)[1]
+        workflow = (WORKFLOWS / "release.yml").read_text()
+        contract, jobs = workflow.split("\njobs:\n", 1)
+        self.assertIn("    environment: publish\n", jobs)
+        for name in ("GPG_PRIVATE_KEY", "PASSPHRASE", "RELEASE_APP_PRIVATE_KEY"):
+            with self.subTest(secret=name):
+                self.assertIn(f"      {name}: ${{{{ secrets.{name} }}}}", caller)
+                self.assertIn(f"      {name}:\n        required: true", contract)
 
 
 class AssetTests(unittest.TestCase):

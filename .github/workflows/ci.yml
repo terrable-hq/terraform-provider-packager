@@ -211,3 +211,8 @@ jobs:
     with:
       version: ${{ needs.release-snapshot.outputs.version }}
       artifact_id: ${{ needs.release-snapshot.outputs.artifact_id }}
+    # GitHub requires explicit forwarding even for environment-only secrets.
+    secrets:
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      PASSPHRASE: ${{ secrets.PASSPHRASE }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
