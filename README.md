@@ -230,10 +230,9 @@ bash tests/rust/invoke.sh "$PACKAGER_RUST_ZIP"
 
 ### Try an unreleased provider
 
-Run `make build` here and `terraform init` in the consuming project. For
-local testing with the Rust-capable Terrable module, initialization can
-still select Packager 0.2.0. Use a separate Terraform CLI configuration
-file such as `packager-dev.tfrc` to run plans with the local binary.
+Run `make build` here and `terraform init` in the consuming project.
+Initialization selects a published version. Use a separate Terraform CLI
+configuration file such as `packager-dev.tfrc` to run plans with the local binary.
 
 ```hcl
 provider_installation {
@@ -246,12 +245,13 @@ provider_installation {
 
 Point the override at the directory containing the executable. Run
 `TF_CLI_CONFIG_FILE="$PWD/packager-dev.tfrc" terraform plan` from the consuming
-project. The released 0.2.0 provider alone cannot build Rust handlers.
+project. Rust support starts with Packager 0.3.1 on the Registry.
 
 ## Releases
 
-Tagged releases use GoReleaser v2.18.0 to build Linux, macOS, and Windows
-archives for AMD64 and ARM64, sign their checksums, and create a draft GitHub
-release. CI also builds unsigned snapshots without access to release secrets.
-See [RELEASING.md](RELEASING.md) for signing-key setup, checks, and the first
-Registry publication.
+To release, increase [VERSION](VERSION) in a pull request. After merging it
+into `main`, wait for CI to pass and approve the **publish** deployment.
+GitHub Actions tags that commit, publishes the signed provider packages
+and checks installation from the Terraform Registry.
+Merges that leave `VERSION` unchanged run CI only.
+See [RELEASING.md](RELEASING.md) for setup, checks and recovery.

@@ -1,6 +1,6 @@
 GORELEASER ?= goreleaser
 
-.PHONY: build check-fmt ci fmt release-check release-snapshot test test-acceptance test-integration test-race vet
+.PHONY: build check-fmt ci fmt release-check release-snapshot test test-acceptance test-integration test-race test-release vet
 
 build:
 	go build -o terraform-provider-packager .
@@ -26,7 +26,11 @@ test-acceptance:
 test-integration:
 	PACKAGER_INTEGRATION=1 go test ./internal/bundle -run '^Test(EmbeddedBundleExecutesInNode|RustIntegration)' -count=1 -v
 
-ci: check-fmt test-race vet build test-integration test-acceptance
+test-release:
+	python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
+	bash scripts/test_verify_registry.sh
+
+ci: check-fmt test-race vet build test-integration test-acceptance test-release
 
 release-check:
 	$(GORELEASER) check --config .goreleaser.yml
