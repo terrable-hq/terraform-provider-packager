@@ -195,37 +195,37 @@ an update after changing only `engines.node`, and empty repeat plans.
 Run `make ci` for the local test suite, formatting, race detection, `go vet`
 and provider compilation.
 
-### Cross-platform Rust deployment test
+### Cross-platform Node.js and Rust deployment tests
 
-GitHub Actions also tests the [Rust HTTP fixture](tests/rust/api) on native
-Windows, macOS and Ubuntu runners. Each host builds the provider, runs
-`terraform plan` and applies the saved plan. The real AWS provider sends
-`CreateFunction` to a local test server using dummy credentials. The test
-checks the runtime, handler and architecture, then compares the uploaded
-ZIP byte for byte with the one produced during planning.
+On Windows, macOS and Ubuntu, CI packages a [TypeScript handler that imports
+JavaScript](tests/lambda/node) and a [Rust handler](tests/lambda/rust) in
+one Terraform plan. Each host applies the saved plan with the real AWS
+provider and dummy credentials. A local test server checks both Lambda
+`CreateFunction` requests, including the runtime, handler and architecture.
+Each uploaded ZIP must match the planned ZIP byte for byte.
 
-Separate Linux x86-64 jobs download each captured ZIP, verify its original
-`bootstrap` permissions and invoke it in AWS's Lambda runtime emulator.
-Each invocation must return HTTP 200 and `GET /v1/mailbox/messages from Rust`.
-These checks exercise deployment requests and runtime behaviour. They do
-not create cloud resources or test AWS permissions.
+Linux x86-64 runners check each ZIP's contents and permissions, then invoke
+the captured handlers in the Node.js 24 and AL2023 Lambda runtime emulators.
+Both must respond to the same HTTP event with status 200 and the expected
+method, path and runtime name. These tests create no resources in AWS.
 
-To capture an upload locally, install the development tools above and run
+To capture both uploads locally, install the development tools above and run
 the following from the repository root. Terraform and Cargo need network
 access to fetch the AWS provider and the fixture's locked dependencies.
 
 ```powershell
-$env:PACKAGER_RUST_ZIP = Join-Path $env:TEMP "MailboxMessages.zip"
-go test ./tests/rust -count=1 -v -timeout=15m
+$env:PACKAGER_LAMBDA_ZIPS = Join-Path $env:TEMP "packager-zips"
+go test ./tests/lambda -count=1 -v -timeout=15m
 ```
 
-On macOS or Linux, you can also invoke the result using Docker with Linux
+On macOS or Linux, you can also invoke both handlers using Docker with Linux
 x86-64 support, Python 3 and `unzip`.
 
 ```shell
-export PACKAGER_RUST_ZIP="$PWD/MailboxMessages.zip"
-go test ./tests/rust -count=1 -v -timeout=15m
-bash tests/rust/invoke.sh "$PACKAGER_RUST_ZIP"
+export PACKAGER_LAMBDA_ZIPS="$(mktemp -d)"
+go test ./tests/lambda -count=1 -v -timeout=15m
+bash tests/lambda/invoke.sh node "$PACKAGER_LAMBDA_ZIPS/NodeMessages.zip"
+bash tests/lambda/invoke.sh rust "$PACKAGER_LAMBDA_ZIPS/RustMessages.zip"
 ```
 
 ### Try an unreleased provider

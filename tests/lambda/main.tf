@@ -27,17 +27,36 @@ provider "aws" {
   }
 }
 
+locals {
+  handlers = {
+    NodeMessages = {
+      entrypoint = "./node/handler.ts"
+      runtime    = "nodejs24.x"
+      handler    = "index.handler"
+    }
+    RustMessages = {
+      entrypoint = "./rust/src/bin/mailbox-messages.rs"
+      runtime    = "provided.al2023"
+      handler    = "bootstrap"
+    }
+  }
+}
+
 data "packager_bundle" "messages" {
-  name              = "MailboxMessages"
-  entrypoint        = "./api/src/bin/mailbox-messages.rs"
+  for_each = local.handlers
+
+  name              = each.key
+  entrypoint        = each.value.entrypoint
   working_directory = path.root
 }
 
 resource "aws_lambda_function" "messages" {
-  function_name    = "MailboxMessages"
+  for_each = local.handlers
+
+  function_name    = each.key
   role             = "arn:aws:iam::123456789012:role/test"
-  filename         = data.packager_bundle.messages.artifact_path
-  source_code_hash = data.packager_bundle.messages.base64sha256
-  runtime          = "provided.al2023"
-  handler          = "bootstrap"
+  filename         = data.packager_bundle.messages[each.key].artifact_path
+  source_code_hash = data.packager_bundle.messages[each.key].base64sha256
+  runtime          = each.value.runtime
+  handler          = each.value.handler
 }
