@@ -1,9 +1,10 @@
 # Changelog
 
-## 13/12/2026
+## 0.3.1
 
-- Update `golang.org/x/net` to 0.65.0 for HTTP/2 and hostname handling
-  security fixes. Building Packager now requires Go 1.26.12 or later.
+The `v0.3.0` tag was reserved without a published release. This release
+includes the following changes since `0.2.0`.
+
 - Use the nearest `package.json` file's `engines.node` range to target Node
   syntax for JavaScript and TypeScript. Existing projects with a minimum
   version may see a new ZIP hash. Invalid ranges fail the build.
@@ -18,6 +19,11 @@
   repeat Terraform plans alongside the existing Node.js coverage.
 - Test Rust deployments from Windows, macOS and Ubuntu. Capture the AWS
   provider's Lambda upload locally and invoke each ZIP on Linux x86-64 in CI.
+- Update `golang.org/x/net` to 0.65.0 for HTTP/2 and hostname handling
+  security fixes. Building Packager now requires Go 1.26.12 or later.
+- Build and verify all six provider archives when `VERSION` increases.
+  Publish signed checksums and packages from `main`, then verify installation
+  from the Terraform Registry.
 
 ## 30/08/2026
 
