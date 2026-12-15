@@ -105,16 +105,14 @@ jobs:
           ruby-version: '3.4'
           bundler: '2.6.9'
 
-      - name: Test builders and Terraform repeat plans
+      # Each package has its own process and temporary fixtures. Overlap the
+      # builders and acceptance tests with the AWS provider's Lambda waiters.
+      - name: Test builders, Terraform repeat plans and Lambda deployments
         env:
           PACKAGER_INTEGRATION: '1'
           TF_ACC: '1'
-        run: go test ./internal/bundle ./internal/provider -count=1 -v -timeout=15m
-
-      - name: Apply all handlers with the AWS provider against a local Lambda endpoint
-        env:
           PACKAGER_LAMBDA_ZIPS: ${{ runner.temp }}/lambda-zips
-        run: go test ./tests/lambda -count=1 -v -timeout=15m
+        run: go test -p 3 ./internal/bundle ./internal/provider ./tests/lambda -count=1 -v -timeout=15m
 
       - name: Save the exact ZIPs received by the local Lambda endpoint
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
