@@ -44,15 +44,19 @@ func TestRubyExplicitFiles(t *testing.T) {
 	}
 }
 
-func TestRubyRejectMissingNearestLock(t *testing.T) {
+func TestRubyFailedGenerationDoesNotFallBackOrPublish(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	req := scriptRequest(t, "orders/handler.rb", "ruby3.4")
 	writeSource(t, req.WorkingDirectory, "Gemfile", "")
-	writeSource(t, req.WorkingDirectory, "Gemfile.lock", "")
+	writeSource(t, req.WorkingDirectory, "Gemfile.lock", "parent")
 	writeSource(t, req.WorkingDirectory, "orders/handler.rb", "")
 	writeSource(t, req.WorkingDirectory, "orders/Gemfile", "")
 	_, err := buildRuby(t.Context(), req)
 	if err == nil || !strings.Contains(err.Error(), filepath.Join("orders", "Gemfile.lock")) {
-		t.Fatalf("expected missing child lock error, got %v", err)
+		t.Fatalf("expected child lock generation failure, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(req.WorkingDirectory, "orders", "Gemfile.lock")); !os.IsNotExist(err) {
+		t.Fatalf("failed generation left a child lock: %v", err)
 	}
 }
 
@@ -62,19 +66,36 @@ func TestRubyIntegrationGems(t *testing.T) {
 	}
 	req := scriptRequest(t, "orders/handler.rb", "ruby3.4")
 	root := req.WorkingDirectory
-	if err := os.CopyFS(root, os.DirFS("../../tests/lambda/ruby")); err != nil {
+	gemfile, err := os.ReadFile("../../tests/lambda/ruby/Gemfile")
+	if err != nil {
 		t.Fatal(err)
 	}
+	manifest := string(gemfile)
+	writeSource(t, root, "Gemfile", manifest)
+	writeSource(t, root, "messages.rb", "require 'mustache'")
+	writeSource(t, root, "lib/formatting.rb", "FORMAT = :html")
 	writeSource(t, root, "orders/handler.rb", "require 'mustache'")
 	writeSource(t, root, "vendor/bundle/ruby/3.4.0/gems/old/host.bundle", "stale host binary")
-	const gem = "vendor/bundle/ruby/3.4.0/gems/mustache-1.1.3/lib/mustache.rb"
+	lock := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := strings.ReplaceAll(string(data), "\r\n", "\n")
+		if !strings.Contains(content, "PLATFORMS\n  ruby\n\n") {
+			t.Fatalf("expected a portable Ruby lock, got %s", content)
+		}
+		return content
+	}
+	const gems = "vendor/bundle/ruby/3.4.0/gems/"
 	build := func() []File {
 		t.Helper()
 		files, err := buildRuby(t.Context(), req)
 		if err != nil {
 			t.Fatal(err)
 		}
-		scriptContents(t, files, gem)
+		scriptContents(t, files, gems+"mustache-1.1.3/lib/mustache.rb")
 		for _, file := range files {
 			if strings.HasSuffix(file.Path, "host.bundle") || strings.HasSuffix(file.Path, ".gem") {
 				t.Fatalf("unexpected gem file %s", file.Path)
@@ -83,22 +104,48 @@ func TestRubyIntegrationGems(t *testing.T) {
 		return files
 	}
 	first := build()
+	parent := lock("Gemfile.lock")
 	if !reflect.DeepEqual(first, build()) {
 		t.Fatal("repeated gem build differs")
 	}
-	writeSource(t, root, "orders/Gemfile", "source 'https://rubygems.org'\ngem 'rainbow', '3.1.1'")
-	lock, err := os.ReadFile(filepath.Join(root, "Gemfile.lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeSource(t, root, "orders/Gemfile.lock", string(lock))
-	if _, err := buildRuby(t.Context(), req); err == nil || !strings.Contains(err.Error(), filepath.Join("orders", "Gemfile.lock")) {
-		t.Fatalf("expected stale child lock failure, got %v", err)
+	if _, err := os.Stat(filepath.Join(root, "orders", "Gemfile.lock")); !os.IsNotExist(err) {
+		t.Fatalf("a shared Gemfile created a child lock: %v", err)
 	}
 	req.Entrypoint = filepath.Join(root, "messages.rb")
 	req.Include = []string{"lib/formatting.rb"}
-	files := build()
-	scriptContents(t, files, "lib/formatting.rb")
+	scriptContents(t, build(), "lib/formatting.rb")
+
+	req.Entrypoint = filepath.Join(root, "orders", "handler.rb")
+	req.Include = nil
+	writeSource(t, root, "orders/Gemfile", manifest+"\ngem 'rainbow', '3.1.1'\n")
+	child := build()
+	scriptContents(t, child, gems+"rainbow-3.1.1/lib/rainbow.rb")
+	nested := lock("orders/Gemfile.lock")
+	if nested == parent || !reflect.DeepEqual(child, build()) {
+		t.Fatal("expected an independent, repeatable child bundle")
+	}
+	writeSource(t, root, "orders/Gemfile", manifest)
+	if _, err := buildRuby(t.Context(), req); err == nil || !strings.Contains(err.Error(), filepath.Join("orders", "Gemfile.lock")) {
+		t.Fatalf("expected stale child lock failure, got %v", err)
+	}
+	if lock("orders/Gemfile.lock") != nested || lock("Gemfile.lock") != parent {
+		t.Fatal("changed a lock after its first successful build")
+	}
+}
+
+func TestRubyIntegrationNativeGemDoesNotCreateLock(t *testing.T) {
+	if os.Getenv("PACKAGER_INTEGRATION") != "1" {
+		t.Skip("set PACKAGER_INTEGRATION=1 to resolve a native gem")
+	}
+	req := scriptRequest(t, "handler.rb", "ruby3.4")
+	writeSource(t, req.WorkingDirectory, "handler.rb", "require 'nio'")
+	writeSource(t, req.WorkingDirectory, "Gemfile", "source 'https://rubygems.org'\ngem 'nio4r', '2.7.4'\n")
+	if _, err := buildRuby(t.Context(), req); err == nil || !strings.Contains(err.Error(), "unsupported native gem nio4r") {
+		t.Fatalf("unexpected native dependency result: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(req.WorkingDirectory, "Gemfile.lock")); !os.IsNotExist(err) {
+		t.Fatalf("failed native build left a lock: %v", err)
+	}
 }
 
 func TestRubyIntegrationRejectsNativeBuild(t *testing.T) {

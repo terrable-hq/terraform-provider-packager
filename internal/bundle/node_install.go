@@ -34,22 +34,31 @@ func (s *Session) Close() {
 	})
 }
 
-func (p nodeProject) install(ctx context.Context, dir string) error {
-	lock := filepath.Join(dir, p.lock)
-	before, err := os.ReadFile(lock)
-	if err != nil {
-		return err
-	}
-	if gitSource.Match(before) {
-		return fmt.Errorf("%s: Git dependency installs may run packaging scripts and are unsupported", p.lock)
-	}
-	env := []string{"npm_config_ignore_scripts=true", "YARN_ENABLE_SCRIPTS=false", "COREPACK_ENABLE_AUTO_PIN=0"}
+type nodeAction int
+
+const (
+	resolveNodeLock nodeAction = iota
+	restoreNodeLock
+)
+
+// Only an isolated copy with no lock is allowed to resolve new versions.
+// Disabling lifecycle scripts applies to both passes, even in CI.
+func (p nodeProject) runManager(ctx context.Context, dir string, action nodeAction) error {
+	env := []string{"npm_config_ignore_scripts=true", "YARN_ENABLE_SCRIPTS=false", "COREPACK_ENABLE_AUTO_PIN=0", "GIT_ALLOW_PROTOCOL="}
 	var args []string
 	switch p.manager {
 	case "npm":
 		args = []string{"ci", "--ignore-scripts", "--no-audit", "--no-fund"}
+		if action == resolveNodeLock {
+			args = []string{"install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"}
+		}
 	case "pnpm":
-		args = []string{"install", "--frozen-lockfile", "--ignore-scripts"}
+		args = []string{"install", "--ignore-scripts"}
+		if action == resolveNodeLock {
+			args = append(args, "--lockfile-only", "--no-frozen-lockfile")
+		} else {
+			args = append(args, "--frozen-lockfile")
+		}
 		// Avoid junctions in the ephemeral install on Windows. esbuild can
 		// otherwise fail to follow pnpm links on hosted runner volumes.
 		if runtime.GOOS == "windows" {
@@ -63,19 +72,65 @@ func (p nodeProject) install(ctx context.Context, dir string) error {
 		major, _, _ := strings.Cut(strings.TrimSpace(string(version)), ".")
 		switch major {
 		case "1":
-			args = []string{"install", "--frozen-lockfile", "--ignore-scripts", "--non-interactive"}
+			args = []string{"install", "--ignore-scripts", "--non-interactive"}
+			if action == restoreNodeLock {
+				args = append(args, "--frozen-lockfile")
+			}
 		case "3", "4":
-			args = []string{"install", "--immutable", "--mode=skip-build"}
+			args = []string{"install", "--mode=skip-build"}
+			if action == resolveNodeLock {
+				env = append(env, "YARN_ENABLE_IMMUTABLE_INSTALLS=false")
+			} else {
+				args = append(args, "--immutable")
+			}
 		default:
 			return fmt.Errorf("cannot guarantee disabled install scripts for Yarn %s", major)
 		}
 	default:
 		return fmt.Errorf("unsupported package manager %s", p.manager)
 	}
-	if _, err = runTool(ctx, dir, env, p.manager, args...); err != nil {
-		return fmt.Errorf("restore %s with install scripts disabled: %w", p.lock, err)
+	_, err := runTool(ctx, dir, env, p.manager, args...)
+	return err
+}
+
+func (p nodeProject) readLock(dir string) ([]byte, error) {
+	data, err := os.ReadFile(filepath.Join(dir, p.lock))
+	if err != nil {
+		return nil, err
 	}
-	after, err := os.ReadFile(lock)
+	if gitSource.Match(data) {
+		return nil, fmt.Errorf("%s: Git dependency installs may run packaging scripts and are unsupported", p.lock)
+	}
+	return data, nil
+}
+
+func (p nodeProject) generateLock(ctx context.Context, output string) ([]byte, error) {
+	stage, err := os.MkdirTemp("", "packager-node-lock-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stage)
+	if err := copyProject(p.root, stage, output); err != nil {
+		return nil, err
+	}
+	if err := checkNodeSources(stage); err != nil {
+		return nil, err
+	}
+	if err := p.runManager(ctx, stage, resolveNodeLock); err != nil {
+		return nil, err
+	}
+	return p.readLock(stage)
+}
+
+func (p nodeProject) install(ctx context.Context, dir string) error {
+	before, err := p.readLock(dir)
+	if err != nil {
+		return err
+	}
+	if err := p.runManager(ctx, dir, restoreNodeLock); err != nil {
+		return fmt.Errorf("restore %s with install scripts disabled (if the manifest changed, update and commit the lockfile): %w", p.lock, err)
+	}
+	after, err := os.ReadFile(filepath.Join(dir, p.lock))
 	if err != nil || !bytes.Equal(before, after) {
 		return fmt.Errorf("installation changed %s, update and commit the lockfile", p.lock)
 	}
@@ -92,6 +147,11 @@ func buildNode(ctx context.Context, r Request) ([]File, error) {
 	}
 	tool, err := exec.LookPath(p.manager)
 	if err != nil {
+		return nil, err
+	}
+	if err := r.ensureLock(ctx, filepath.Join(p.root, p.lock), func() ([]byte, error) {
+		return p.generateLock(ctx, r.OutputDirectory)
+	}); err != nil {
 		return nil, err
 	}
 	stage, err := os.MkdirTemp("", "packager-node-")

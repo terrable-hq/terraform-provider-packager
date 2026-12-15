@@ -29,10 +29,14 @@ The ZIP contains `messages.rb` at its root and `lib/formatting.rb` alongside it,
 
 ## Gem dependencies
 
-Packager searches for `Gemfile` starting beside the handler, stopping at the first match or at `working_directory` inclusive. Two handlers may therefore share `api/Gemfile`. A new `api/orders/Gemfile` takes precedence for orders. Its own `Gemfile.lock` must be present and current, even when a parent lock is valid. An absolute handler outside `working_directory` only uses a Gemfile beside that handler.
+Packager searches for `Gemfile` starting beside the handler, stopping at the first match or at `working_directory` inclusive. Two handlers may therefore share `api/Gemfile`. A new `api/orders/Gemfile` takes precedence for orders and gets its own lockfile. An absolute handler outside `working_directory` only uses a Gemfile beside that handler.
 
-If no Gemfile applies, Packager copies the script and includes without running Ruby. Otherwise, install the target Ruby major and minor version with Bundler on the Terraform runner. The tests use Ruby 3.4 with Bundler 2.6.9. Use `bundle lock --add-platform ruby` to make the generic Ruby platform available in the lockfile. Commit both files.
+If no Gemfile applies, Packager copies the script and includes without running Ruby. Otherwise, install the target Ruby major and minor version with Bundler on the Terraform runner. The tests use Ruby 3.4 with Bundler 2.6.9.
 
-During planning, Bundler reads the selected Gemfile, which can run Ruby code. Plan only trusted projects. Packager uses frozen dependency versions and a fresh staging directory. It skips development and test groups and packages pure registry gems in [Lambda's vendor/bundle layout](https://docs.aws.amazon.com/lambda/latest/dg/ruby-package.html). Native extensions and Git or path dependencies are unsupported.
+On the first plan or apply without a lockfile, Bundler resolves dependencies for the generic `ruby` platform and installs them in a fresh staging directory. After a successful install, Packager creates `Gemfile.lock` beside the selected Gemfile. This requires a writable directory. Commit the generated lock with your Gemfile so other runners use the same versions.
+
+Existing locks are frozen. If the Gemfile changes and the lock is stale, planning fails and leaves it untouched. Run `bundle lock --add-platform ruby` in that project to update the lock, then review and commit the change.
+
+Plan only trusted projects because Gemfiles can execute Ruby code. Packager skips development and test groups and packages pure registry gems in [Lambda's vendor/bundle layout](https://docs.aws.amazon.com/lambda/latest/dg/ruby-package.html). Native extensions and Git or path dependencies are unsupported.
 
 See the [deployment fixture](../tests/lambda/ruby) for a handler using a gem and a local helper.

@@ -16,8 +16,8 @@ func TestNodeProjectOwnership(t *testing.T) {
 	writeSource(t, root, m+"/node_modules/fixture/index.js", "exports.x=1")
 	writeSource(t, root, m+"/src/main.js", "exports.handler = require('fixture')")
 	r := Request{Name: "f", Entrypoint: filepath.Join(root, m, "src", "main.js"), TargetRuntime: "nodejs22.x", WorkingDirectory: root}
-	if _, err := Build(t.Context(), r); err == nil || !strings.Contains(err.Error(), "lockfile") {
-		t.Fatalf("unrelated lock accepted: %v", err)
+	if p, err := discoverNode(r); err != nil || p.root != filepath.Join(root, m) || p.lock != "package-lock.json" {
+		t.Fatalf("expected a local npm lock, got %+v: %v", p, err)
 	}
 	writeSource(t, root, "package.json", `{"workspaces":{"packages":["packages/**"]}}`)
 	p, err := discoverNode(r)
@@ -76,19 +76,19 @@ func TestNodeBoundedManagerDiscovery(t *testing.T) {
 		}
 		writeSource(t, root, "packages/app/package.json", `{"dependencies":{"is-odd":"3.0.1"}}`)
 		r := Request{WorkingDirectory: root, Entrypoint: filepath.Join(root, "packages/app/handler.js")}
-		if _, err := discoverNode(r); err == nil {
-			t.Fatal("unrelated workspace accepted", tc)
+		if p, err := discoverNode(r); err != nil || p.root != filepath.Join(root, "packages", "app") {
+			t.Fatalf("unrelated workspace accepted: %+v %v", p, err)
 		}
 		r.WorkingDirectory = filepath.Join(root, "terraform")
 		writeSource(t, root, "package.json", `{"workspaces":["packages/*"]}`)
-		if _, err := discoverNode(r); err == nil {
-			t.Fatal("followed a lock outside the project")
+		if p, err := discoverNode(r); err != nil || p.root != filepath.Dir(r.Entrypoint) {
+			t.Fatalf("followed a lock outside the project: %+v %v", p, err)
 		}
 	}
 }
 
 func TestNodeRejectsGitPreparation(t *testing.T) {
-	for _, spec := range []string{"owner/package", "github:owner/package", "git+ssh://host/pkg.git#tag", "https://github.com/example/repo.git"} {
+	for _, spec := range []string{"owner/package", "github:owner/package", "git+ssh://host/pkg.git#tag", "https://github.com/example/repo.git", "https://github.com/example/repo#main"} {
 		if !(nodeManifest{Dependencies: map[string]string{"module": spec}}).hasGitDependency() {
 			t.Errorf("missed %q", spec)
 		}
@@ -99,5 +99,55 @@ func TestNodeRejectsGitPreparation(t *testing.T) {
 	p := nodeProject{manager: "yarn", lock: "yarn.lock"}
 	if err := p.install(t.Context(), root); err == nil || !strings.Contains(err.Error(), "Git dependency") {
 		t.Fatalf("expected rejection before invoking yarn, got %v", err)
+	}
+}
+
+func TestNodeFirstLockSelection(t *testing.T) {
+	for _, tc := range []struct{ manager, config, lock string }{
+		{"", "", "package-lock.json"},
+		{"yarn@4.19.0", "", "yarn.lock"},
+		{"", ".yarnrc.yml", "yarn.lock"},
+		{"pnpm@10.32.1", "", "pnpm-lock.yaml"},
+		{"", "pnpm-workspace.yaml", "pnpm-lock.yaml"},
+	} {
+		root := t.TempDir()
+		writeSource(t, root, "package.json", `{"packageManager":"`+tc.manager+`","dependencies":{"is-odd":"3.0.1"}}`)
+		if tc.config != "" {
+			writeSource(t, root, tc.config, "")
+		}
+		r := Request{WorkingDirectory: root, Entrypoint: filepath.Join(root, "index.js")}
+		p, err := discoverNode(r)
+		if err != nil || p.lock != tc.lock || p.root != root {
+			t.Fatalf("%+v selected %+v: %v", tc, p, err)
+		}
+	}
+
+	root := t.TempDir()
+	writeSource(t, root, "pnpm-workspace.yaml", "packages: ['handlers/**']")
+	writeSource(t, root, "handlers/api/package.json", `{"dependencies":{"is-odd":"3.0.1"}}`)
+	r := Request{WorkingDirectory: root, Entrypoint: filepath.Join(root, "handlers/api/index.js")}
+	if p, err := discoverNode(r); err != nil || p.root != root || p.lock != "pnpm-lock.yaml" {
+		t.Fatalf("expected a shared pnpm lock: %+v %v", p, err)
+	}
+	writeSource(t, root, ".yarnrc.yml", "")
+	if _, err := discoverNode(r); err == nil {
+		t.Fatal("ambiguous workspace manager accepted")
+	}
+	writeSource(t, root, "pnpm-lock.yaml", "lockfileVersion: '9.0'")
+	writeSource(t, root, "yarn.lock", "# yarn lockfile v1")
+	if _, err := discoverNode(r); err == nil {
+		t.Fatal("conflicting workspace locks should not create a child lock")
+	}
+}
+
+func TestNodeFirstLockChecksWorkspaceBeforeResolution(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "package.json", `{"private":true,"workspaces":["packages/*"]}`)
+	writeSource(t, root, "packages/api/package.json", `{"dependencies":{"is-odd":"3.0.1"}}`)
+	writeSource(t, root, "packages/other/package.json", `{"dependencies":{"trap":"github:owner/repo"}}`)
+	t.Setenv("PATH", t.TempDir())
+	p := nodeProject{root: root, manager: "yarn", lock: "yarn.lock"}
+	if _, err := p.generateLock(t.Context(), t.TempDir()); err == nil || !strings.Contains(err.Error(), "Git dependency") {
+		t.Fatalf("expected Git rejection before launching Yarn: %v", err)
 	}
 }

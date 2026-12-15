@@ -5,9 +5,10 @@
 - Add Python handlers with Linux wheels, Java with Maven and Gradle, standalone
   and project-based .NET handlers, Ruby with Bundler and Go with CGO disabled.
 - Use `include` to select helpers and assets relative to Python and Ruby handlers.
-- Restore npm, pnpm and Yarn dependencies during planning. Commit a current
-  lockfile when declaring dependencies. Lifecycle scripts are disabled.
-
+- Restore npm, pnpm and Yarn dependencies with lifecycle scripts disabled.
+- Create missing Node.js, uv project, inline Python script and Ruby lockfiles
+  on the first plan or apply. Commit them to share the resolved versions.
+  Existing locks stay frozen.
 - **Breaking.** Supply `target_runtime` on all bundles. Node.js uses the
   selected Lambda target. The provider no longer derives a minimum version
   from `engines.node`. Rust requires `provided.al2023`.

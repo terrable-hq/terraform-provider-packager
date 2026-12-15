@@ -32,10 +32,12 @@ Packager copies only the handler, its declared dependencies and explicitly inclu
 Standalone handlers need no build tools. For dependencies, install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Terraform runner. The tests use uv 0.13.15. Use one declaration per handler.
 
 - Put `requirements.txt` beside the handler. Pin dependencies for repeatable builds. Parent requirements files do not apply.
-- Use a `[project]` in the nearest applicable `pyproject.toml`, searching through `working_directory`. Run `uv lock` and commit `uv.lock`. A member can share its uv workspace lock. A file containing only tool settings is ignored.
-- Use [inline script metadata](https://docs.astral.sh/uv/guides/scripts/) and commit the lockfile from `uv lock --script api/orders.py`, named `orders.py.lock` beside the script.
+- Use a `[project]` in the nearest applicable `pyproject.toml`, searching through `working_directory`. A file containing only tool settings is ignored. All members of a uv workspace share one `uv.lock` at the workspace root.
+- Use [inline script metadata](https://docs.astral.sh/uv/guides/scripts/) for a script with its own lockfile, such as `orders.py.lock` beside `orders.py`.
 
-A conflict fails planning, even if two declarations list the same packages. Missing or stale uv locks fail without being rewritten. Local modules still need explicit includes. Development groups and the project itself are excluded from the exported requirements.
+On the first plan, Packager creates a missing project or script lockfile in the checkout. Review and commit it for repeatable builds. For a read-only checkout or a workspace rooted above `working_directory`, create the lock first with `uv lock` at the workspace root or `uv lock --script api/orders.py` for a script. Packager can use an existing parent workspace lock. A stale lock fails planning and remains unchanged. Run the appropriate lock command to update it.
+
+A conflict fails planning, even if two declarations list the same packages. Local modules still need explicit includes. Development groups and the project itself are excluded from the exported requirements.
 
 ## Build target
 
