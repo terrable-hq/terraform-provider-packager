@@ -28,18 +28,7 @@ provider "aws" {
 }
 
 locals {
-  handlers = {
-    NodeMessages = {
-      entrypoint = "./node/handler.ts"
-      runtime    = "nodejs24.x"
-      handler    = "index.handler"
-    }
-    RustMessages = {
-      entrypoint = "./rust/src/bin/mailbox-messages.rs"
-      runtime    = "provided.al2023"
-      handler    = "bootstrap"
-    }
-  }
+  handlers = jsondecode(file("${path.module}/cases.json"))
 }
 
 data "packager_bundle" "messages" {
@@ -48,6 +37,10 @@ data "packager_bundle" "messages" {
   name              = each.key
   entrypoint        = each.value.entrypoint
   working_directory = path.root
+}
+
+output "bundles" {
+  value = data.packager_bundle.messages
 }
 
 resource "aws_lambda_function" "messages" {
