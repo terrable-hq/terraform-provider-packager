@@ -2,14 +2,9 @@
 
 ## Unreleased
 
-- Add Ruby packaging for `ruby3.3` `ruby3.4` `ruby4.0` with Matching Ruby and Bundler for gems.
-
-- Add .NET packaging for `dotnet10` with .NET 10 SDK.
-
-- Add Java packaging for `java21` `java25` with JDK matching the target plus Maven or Gradle.
-
-- Add Python packaging for `python3.11` `python3.12` `python3.13` `python3.14` `python3.15` with uv for dependencies.
-
+- Add Python handlers with Linux wheels, Java with Maven and Gradle, standalone
+  and project-based .NET handlers, Ruby with Bundler and Go with CGO disabled.
+- Use `include` to select helpers and assets relative to Python and Ruby handlers.
 - Restore npm, pnpm and Yarn dependencies during planning. Commit a current
   lockfile when declaring dependencies. Lifecycle scripts are disabled.
 

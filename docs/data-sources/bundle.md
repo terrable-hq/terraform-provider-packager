@@ -68,13 +68,15 @@ lockfile for read-only sources. Cargo's build cache is under
 `output_directory/.cargo`. If plan and apply run on separate machines,
 preserve the ZIP at the same path between runners.
 
-See [Python builds](../python.md) for `python3.11` `python3.12` `python3.13` `python3.14` `python3.15`.
+## Additional entrypoints
 
-See [Java builds](../java.md) for `java21` `java25`.
-
-See [.NET builds](../dotnet.md) for `dotnet10`.
-
-See [Ruby builds](../ruby.md) for `ruby3.3` `ruby3.4` `ruby4.0`.
+| Source | Project discovery |
+| --- | --- |
+| [Python](../python.md) `.py` | Requirements, a locked uv project or locked inline dependencies |
+| [Java](../java.md) `.java` | The Maven or Gradle module owning the class and its dependencies |
+| [.NET](../dotnet.md) `.cs` or `.csproj` | A standalone executable or the named project and its references |
+| [Ruby](../ruby.md) `.rb` | The nearest Gemfile within the project and its lock |
+| [Go](../go.md) `.go` | The containing main package, module and workspace |
 
 ## Arguments
 

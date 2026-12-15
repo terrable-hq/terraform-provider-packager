@@ -49,6 +49,7 @@ var builders = []builder{
 	{false, []string{"java21", "java25"}, []string{".java"}, buildJava},
 	{false, []string{"dotnet10"}, []string{".cs", ".csproj"}, buildDotnet},
 	{true, []string{"ruby3.3", "ruby3.4", "ruby4.0"}, []string{".rb"}, buildRuby},
+	{false, []string{"provided.al2023"}, []string{".go"}, buildGo},
 }
 
 func selectBuilder(target, extension string) (builder, error) {

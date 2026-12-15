@@ -7,6 +7,12 @@ Lambda deployment ZIPs. Set `target_runtime` to the same value as the
 Lambda resource's `runtime`. The provider checks the source extension
 against that target. You choose the Lambda handler.
 
+After `terraform init`, a plain `terraform apply` restores dependencies,
+builds the current sources and deploys the resulting ZIP. Install the
+relevant tools on the machine running Terraform. Give it access to your
+package registries. Only plan trusted projects because build tools and
+plugins can execute code. Packaging targets Lambda Linux x86-64. Only the runtime emulator tests require Docker.
+
 | Source and target | Build | ZIP contents |
 | --- | --- | --- |
 | JavaScript or TypeScript, `nodejs22.x`, `nodejs24.x`, `nodejs26.x` | Embedded [esbuild](https://esbuild.github.io/) v0.28.2 | CommonJS `index.js` |
@@ -15,6 +21,7 @@ against that target. You choose the Lambda handler.
 | [Java](docs/java.md) `java21` `java25` | JDK matching the target plus Maven or Gradle | Application and runtime JARs in `lib/` |
 | [.NET](docs/dotnet.md) `dotnet10` | .NET 10 SDK | Framework-dependent Linux x64 publish output |
 | [Ruby](docs/ruby.md) `ruby3.3` `ruby3.4` `ruby4.0` | Matching Ruby and Bundler for gems | Handler, explicit includes and pure gems in `vendor/bundle/` |
+| [Go](docs/go.md) `provided.al2023` | Go with CGO disabled | Executable `bootstrap` |
 
 **Migration from 0.3.x.** Supply `target_runtime` on every bundle, including
 Rust. Update callers that construct ZIP paths to read `artifact_path`.
@@ -185,10 +192,11 @@ APIs your code uses.
 
 ## Development
 
-Use Go 1.26.12 or later. The integration suite also needs Node.js and Rust
-with the Linux target above. Put npm and Corepack's pnpm and Yarn shims on
-PATH for the locked dependency tests. Acceptance tests need the Terraform CLI and
-the same Rust toolchain.
+Use Go 1.26.12 or later. For the full integration suite, put Terraform,
+Node.js, npm, Corepack's pnpm and Yarn shims, Rust with the Linux target,
+uv, JDK 21, Maven, Gradle, .NET SDK 10 and Ruby 3.4 with Bundler on PATH.
+See the [host setup in CI](.github/workflows/ci.yml) for the tested versions.
+The unit suite needs only Go.
 
 ```shell
 make test
@@ -207,7 +215,7 @@ and provider compilation.
 
 ### Cross-platform deployment tests
 
-The [deployment cases](tests/lambda/cases.json) declare the entrypoint,
+The nine [deployment cases](tests/lambda/cases.json) declare the entrypoint,
 runtime, Lambda handler, pinned emulator image and expected ZIP files for
 each example. Each host runs one Terraform deployment with all cases.
 The AWS provider uses dummy credentials and a local Lambda endpoint.
