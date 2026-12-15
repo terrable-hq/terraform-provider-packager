@@ -58,8 +58,28 @@ def make_assets(root):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_release_is_absent_from_pull_requests(self):
+        ci = (WORKFLOWS / "ci.yml").read_text()
+        self.assertIn("\n  pull_request:\n", ci)
+        self.assertNotIn("\n  push:", ci)
+        self.assertNotIn("uses: ./.github/workflows/release.yml", ci)
+        main = (WORKFLOWS / "main.yml").read_text()
+        self.assertNotIn("\n  pull_request", main)
+        self.assertIn("  push:\n    branches: [main]", main)
+        self.assertIn("uses: ./.github/workflows/release.yml", main)
+
+    def test_main_passes_the_checked_release_to_the_publisher(self):
+        ci = (WORKFLOWS / "ci.yml").read_text()
+        main = (WORKFLOWS / "main.yml").read_text()
+        self.assertIn("  ci:\n    uses: ./.github/workflows/ci.yml", main)
+        self.assertIn("  release:\n    needs: ci", main)
+        self.assertIn("needs.ci.outputs.version != ''", main)
+        for output in ("version", "artifact_id"):
+            self.assertIn(f"{output}:\n        value: ${{{{ jobs.release-snapshot.outputs.{output} }}}}", ci)
+            self.assertIn(f"{output}: ${{{{ needs.ci.outputs.{output} }}}}", main)
+
     def test_publish_environment_secrets_are_passed_by_name(self):
-        caller = (WORKFLOWS / "ci.yml").read_text().split("\n  release:\n", 1)[1]
+        caller = (WORKFLOWS / "main.yml").read_text().split("\n  release:\n", 1)[1]
         workflow = (WORKFLOWS / "release.yml").read_text()
         contract, jobs = workflow.split("\njobs:\n", 1)
         self.assertIn("    environment: publish\n", jobs)

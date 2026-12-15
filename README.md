@@ -1,6 +1,6 @@
 # Terrable Packager
 
-[![CI](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/ci.yml/badge.svg)](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/ci.yml)
+[![Main CI](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/main.yml/badge.svg)](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/main.yml)
 
 Terrable Packager is an experimental Terraform provider that builds AWS
 Lambda deployment ZIPs. Set `target_runtime` to the same value as the

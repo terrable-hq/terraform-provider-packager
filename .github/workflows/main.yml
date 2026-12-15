@@ -1,0 +1,27 @@
+name: Main CI
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    if: >-
+      github.repository == 'terrable-hq/terraform-provider-packager' &&
+      needs.ci.outputs.version != ''
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.ci.outputs.version }}
+      artifact_id: ${{ needs.ci.outputs.artifact_id }}
+    # GitHub requires explicit forwarding even for environment-only secrets.
+    secrets:
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      PASSPHRASE: ${{ secrets.PASSPHRASE }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

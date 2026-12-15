@@ -1,10 +1,14 @@
 name: CI
 
 on:
+  # Run directly on PRs to keep the required check names unchanged.
   pull_request:
-  push:
-    branches:
-      - main
+  workflow_call:
+    outputs:
+      version:
+        value: ${{ jobs.release-snapshot.outputs.version }}
+      artifact_id:
+        value: ${{ jobs.release-snapshot.outputs.artifact_id }}
 
 permissions:
   contents: read
@@ -224,19 +228,3 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-
-  release:
-    needs: [checks, lambda-invoke, release-snapshot]
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      github.repository == 'terrable-hq/terraform-provider-packager' &&
-      needs.release-snapshot.outputs.version != ''
-    uses: ./.github/workflows/release.yml
-    with:
-      version: ${{ needs.release-snapshot.outputs.version }}
-      artifact_id: ${{ needs.release-snapshot.outputs.artifact_id }}
-    # GitHub requires explicit forwarding even for environment-only secrets.
-    secrets:
-      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-      PASSPHRASE: ${{ secrets.PASSPHRASE }}
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

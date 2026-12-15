@@ -8,7 +8,7 @@
 2. Check the PR's **Release snapshot** job. It compares the merge result
    with the base commit and checks the version against existing protected
    tags. A version change builds and tests all six versioned archives.
-3. Merge into `main`. Open the **CI** run for that push. When GitHub asks
+3. Merge into `main`. Open the **Main CI** run for that push. When GitHub asks
    for a deployment review, confirm the commit and planned version, then
    approve **publish**. The workflow creates the tag and publishes the
    signed packages. Follow **verify** through the Registry install.
@@ -34,10 +34,15 @@ on `main` so an old green check cannot authorise a stale merge.
 
 ## What CI publishes
 
-[CI](.github/workflows/ci.yml) runs the shared checks once. Windows, macOS and
-Linux each run the builder and Terraform acceptance tests and deploy every
-[Lambda case](tests/lambda/cases.json) to a local endpoint. All three hosts'
-uploaded ZIPs must pass the Linux emulator checks before publication.
+Pull requests run [CI](.github/workflows/ci.yml) directly, including the
+release snapshot. On pushes to `main`, [Main CI](.github/workflows/main.yml)
+runs the same checks and calls the release workflow only if they pass and
+`VERSION` changed.
+
+Windows, macOS and Linux each run the builder and Terraform acceptance tests
+and deploy every [Lambda case](tests/lambda/cases.json) to a local endpoint.
+All three hosts' uploaded ZIPs must pass the Linux emulator checks before
+publication.
 
 GoReleaser v2.18.0 uses a local tag to build archives on a runner with read-only
 permissions, no signing credentials and no restored Go cache. The publisher
