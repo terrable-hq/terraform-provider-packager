@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Restore npm, pnpm and Yarn dependencies during planning. Commit a current
+  lockfile when declaring dependencies. Lifecycle scripts are disabled.
+
 - **Breaking.** Supply `target_runtime` on all bundles. Node.js uses the
   selected Lambda target. The provider no longer derives a minimum version
   from `engines.node`. Rust requires `provided.al2023`.

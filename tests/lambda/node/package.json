@@ -1,3 +1,8 @@
 {
-  "engines": { "node": "24.x" }
+  "name": "node-messages",
+  "private": true,
+  "engines": { "node": "24.x" },
+  "dependencies": {
+    "upper-case": "2.0.2"
+  }
 }

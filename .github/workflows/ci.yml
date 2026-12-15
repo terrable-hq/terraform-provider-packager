@@ -66,6 +66,12 @@ jobs:
         with:
           node-version: 24
 
+      - name: Install package manager shims for locked Node.js fixtures
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/node-tools" --ignore-scripts --no-audit --no-fund corepack@0.37.0
+          echo "$RUNNER_TEMP/node-tools/node_modules/.bin" >> "$GITHUB_PATH"
+
       - name: Install Rust target for Lambda builds
         run: rustup target add x86_64-unknown-linux-musl
 

@@ -1,0 +1,2 @@
+# Yarn includes the local dependency bytes in its lockfile checksum.
+* text eol=lf

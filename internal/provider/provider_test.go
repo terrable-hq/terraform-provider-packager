@@ -11,7 +11,7 @@ import (
 )
 
 func TestProviderExposesBundleDataSource(t *testing.T) {
-	packagerProvider := New("test")()
+	packagerProvider := New("test", nil)()
 
 	metadata := &frameworkprovider.MetadataResponse{}
 	packagerProvider.Metadata(context.Background(), frameworkprovider.MetadataRequest{}, metadata)
@@ -37,7 +37,7 @@ func TestProviderExposesBundleDataSource(t *testing.T) {
 
 func TestBundleDataSourceSchemaContract(t *testing.T) {
 	response := &datasource.SchemaResponse{}
-	NewBundleDataSource().Schema(context.Background(), datasource.SchemaRequest{}, response)
+	NewBundleDataSource(nil).Schema(context.Background(), datasource.SchemaRequest{}, response)
 	if response.Diagnostics.HasError() {
 		t.Fatalf("schema returned diagnostics: %v", response.Diagnostics)
 	}

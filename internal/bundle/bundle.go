@@ -17,6 +17,7 @@ var validArtifactName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
 
 // Request describes one Lambda artifact. Build resolves paths before calling a builder.
 type Request struct {
+	Session                           *Session
 	Name, Entrypoint, TargetRuntime   string
 	WorkingDirectory, OutputDirectory string
 }

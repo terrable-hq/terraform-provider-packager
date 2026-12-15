@@ -12,7 +12,7 @@ import (
 
 var _ datasource.DataSource = (*bundleDataSource)(nil)
 
-type bundleDataSource struct{}
+type bundleDataSource struct{ session *bundle.Session }
 
 type bundleDataSourceModel struct {
 	TargetRuntime    types.String `tfsdk:"target_runtime"`
@@ -26,8 +26,8 @@ type bundleDataSourceModel struct {
 }
 
 // NewBundleDataSource returns the Lambda bundle data source.
-func NewBundleDataSource() datasource.DataSource {
-	return &bundleDataSource{}
+func NewBundleDataSource(session *bundle.Session) datasource.DataSource {
+	return &bundleDataSource{session: session}
 }
 
 func (d *bundleDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -78,7 +78,7 @@ func (d *bundleDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 		return
 	}
 
-	result, err := bundle.Build(ctx, bundle.Request{
+	result, err := bundle.Build(ctx, bundle.Request{Session: d.session,
 		Name:             config.Name.ValueString(),
 		TargetRuntime:    config.TargetRuntime.ValueString(),
 		Entrypoint:       config.Entrypoint.ValueString(),

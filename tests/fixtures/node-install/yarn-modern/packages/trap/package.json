@@ -1,0 +1,7 @@
+{
+  "name": "install-trap",
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node -e \"require('node:fs').writeFileSync(process.env.PACKAGER_INSTALL_MARKER, 'dependency'); process.exit(1)\""
+  }
+}

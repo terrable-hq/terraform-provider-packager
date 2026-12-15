@@ -147,12 +147,30 @@ You only need the ZIP for a saved plan's apply.
 
 ## JavaScript and TypeScript
 
-Export a function named `handler`. The embedded bundler runs without Node.js,
-npm or external tools. Install your application's dependencies before planning,
-typically with `npm ci`. Node built-ins stay external for the Lambda runtime.
-TypeScript is transpiled without type checking. Packager does not load
-JavaScript bundler plugins or bundle native addons. Builds producing multiple
-outputs, such as CSS, fail to prevent silently dropping assets.
+Export a function named `handler`. A standalone file with no declared
+dependencies uses embedded esbuild alone. For projects with dependencies,
+make the chosen package manager available on PATH. A normal Terraform plan
+or apply restores dependencies from a clean checkout in a private workspace.
+
+| Manager | Required lockfile | Installation |
+| --- | --- | --- |
+| npm | `package-lock.json` or `npm-shrinkwrap.json` | `npm ci --ignore-scripts` |
+| pnpm | `pnpm-lock.yaml` | Frozen install with scripts disabled |
+| Yarn Classic | `yarn.lock` | Frozen install with scripts disabled |
+| Yarn 3 or 4 | `yarn.lock` | Immutable install with the build step skipped |
+
+Declare the manager in `packageManager` when using Corepack. Packager checks
+the owning package and its workspace declarations before using a parent
+lockfile. Missing, conflicting or stale locks fail the build. Existing
+`node_modules` cannot satisfy a missing lock. The provider can share one
+install for handlers in an unchanged workspace during the same process.
+
+Lifecycle scripts stay disabled. Git dependencies that may run packaging hooks
+are unsupported. Use portable dependencies that work without
+`postinstall`. Package manager configuration and plugins can still execute
+code, so only plan trusted projects. Node built-ins stay external and
+TypeScript is transpiled without type checking. Native addons and additional
+esbuild outputs such as CSS are unsupported.
 
 ### Node.js compatibility
 
@@ -164,7 +182,8 @@ APIs your code uses.
 ## Development
 
 Use Go 1.26.12 or later. The integration suite also needs Node.js and Rust
-with the Linux target above. Acceptance tests need the Terraform CLI and
+with the Linux target above. Put npm and Corepack's pnpm and Yarn shims on
+PATH for the locked dependency tests. Acceptance tests need the Terraform CLI and
 the same Rust toolchain.
 
 ```shell
