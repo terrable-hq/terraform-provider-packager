@@ -42,7 +42,7 @@ func TestBundleDataSourceSchemaContract(t *testing.T) {
 		t.Fatalf("schema returned diagnostics: %v", response.Diagnostics)
 	}
 
-	required := []string{"name", "entrypoint"}
+	required := []string{"name", "entrypoint", "target_runtime"}
 	for _, name := range required {
 		attribute, ok := response.Schema.Attributes[name]
 		if !ok {

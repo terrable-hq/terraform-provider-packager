@@ -36,6 +36,7 @@ data "packager_bundle" "messages" {
 
   name              = each.key
   entrypoint        = each.value.entrypoint
+  target_runtime    = each.value.runtime
   working_directory = path.root
 }
 

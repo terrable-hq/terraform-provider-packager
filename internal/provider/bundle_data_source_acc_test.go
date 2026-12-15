@@ -21,13 +21,14 @@ import (
 )
 
 type acceptanceFixture struct {
+	target     string
 	directory  string
 	entrypoint string
 	check      resource.CheckResourceAttrWithFunc
 }
 
 var nodeFixture = acceptanceFixture{
-	directory:  "basic",
+	target: "nodejs24.x", directory: "basic",
 	entrypoint: "src/handler.ts",
 	check:      checkNodeArtifact,
 }
@@ -40,7 +41,7 @@ func TestAccBundleDataSourceCustomOutput(t *testing.T) {
 	testAccBundle(t, nodeFixture, "artifacts/lambda")
 }
 
-func TestAccBundleDataSourceNodeEngineChange(t *testing.T) {
+func TestAccBundleDataSourceIgnoresEngineChange(t *testing.T) {
 	if os.Getenv("TF_ACC") != "1" {
 		t.Skip("set TF_ACC=1 to run Terraform acceptance tests")
 	}
@@ -59,7 +60,7 @@ func TestAccBundleDataSourceNodeEngineChange(t *testing.T) {
 		}
 	}
 	// Only package.json changes between plans. The HCL and source stay fixed.
-	config := acceptanceBundleConfig(root, "handler.js", "")
+	config := acceptanceBundleConfig(root, "handler.js", "", "nodejs24.x")
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: acceptanceProviderFactories(),
 		Steps: []resource.TestStep{
@@ -68,7 +69,7 @@ func TestAccBundleDataSourceNodeEngineChange(t *testing.T) {
 				Config:    config,
 				PreConfig: setEngine(">=22"),
 				ConfigPlanChecks: resource.ConfigPlanChecks{
-					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("terraform_data.bundle", plancheck.ResourceActionUpdate)},
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
 			},
 			{
@@ -83,7 +84,7 @@ func TestAccBundleDataSourceNodeEngineChange(t *testing.T) {
 
 func TestAccBundleDataSourceRust(t *testing.T) {
 	testAccBundle(t, acceptanceFixture{
-		directory:  "rust",
+		target: "provided.al2023", directory: "rust",
 		entrypoint: "./api/src/bin/mailbox-messages.rs",
 		check:      checkRustArtifact,
 	}, "")
@@ -102,11 +103,11 @@ func testAccBundle(t *testing.T, fixture acceptanceFixture, outputDirectory stri
 	if err := os.CopyFS(workingDirectory, os.DirFS(source)); err != nil {
 		t.Fatalf("copy fixture: %v", err)
 	}
-	config := acceptanceBundleConfig(workingDirectory, fixture.entrypoint, outputDirectory)
+	config := acceptanceBundleConfig(workingDirectory, fixture.entrypoint, outputDirectory, fixture.target)
 	if outputDirectory == "" {
 		outputDirectory = ".terrable/build"
 	}
-	expectedArtifact := filepath.Join(workingDirectory, outputDirectory, "acceptance.zip")
+	expectedArtifact := filepath.Join(workingDirectory, outputDirectory)
 
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: acceptanceProviderFactories(),
@@ -151,7 +152,7 @@ func acceptanceProviderFactories() map[string]func() (tfprotov6.ProviderServer, 
 	}
 }
 
-func acceptanceBundleConfig(workingDirectory, entrypoint, outputDirectory string) string {
+func acceptanceBundleConfig(workingDirectory, entrypoint, outputDirectory, target string) string {
 	outputConfiguration := ""
 	if outputDirectory != "" {
 		outputConfiguration = fmt.Sprintf("  output_directory  = %q\n", outputDirectory)
@@ -160,6 +161,7 @@ func acceptanceBundleConfig(workingDirectory, entrypoint, outputDirectory string
 	return fmt.Sprintf(`
 data "packager_bundle" "handler" {
   name              = "acceptance"
+  target_runtime    = %q
   entrypoint        = %q
   working_directory = %q
 %s
@@ -172,32 +174,27 @@ resource "terraform_data" "bundle" {
     size          = data.packager_bundle.handler.size
   }
 }
-`, entrypoint, filepath.ToSlash(workingDirectory), outputConfiguration)
+`, target, entrypoint, filepath.ToSlash(workingDirectory), outputConfiguration)
 }
 
-func acceptanceBundleChecks(expectedArtifact string, checkArtifact resource.CheckResourceAttrWithFunc) resource.TestCheckFunc {
-	return resource.ComposeAggregateTestCheckFunc(
-		resource.TestCheckResourceAttr(
-			"data.packager_bundle.handler",
-			"artifact_path",
-			expectedArtifact,
-		),
-		resource.TestCheckResourceAttrWith(
-			"data.packager_bundle.handler",
-			"artifact_path",
-			checkArtifact,
-		),
-		resource.TestCheckResourceAttrWith(
-			"data.packager_bundle.handler",
-			"base64sha256",
-			checkAcceptanceHash(expectedArtifact),
-		),
-		resource.TestCheckResourceAttrWith(
-			"data.packager_bundle.handler",
-			"size",
-			checkAcceptanceSize(expectedArtifact),
-		),
-	)
+func acceptanceBundleChecks(dir string, checkArtifact resource.CheckResourceAttrWithFunc) resource.TestCheckFunc {
+	const address = "data.packager_bundle.handler"
+	var path string
+	return resource.ComposeTestCheckFunc(
+		resource.TestCheckResourceAttrWith(address, "artifact_path", func(value string) error {
+			data, err := os.ReadFile(value)
+			if err != nil {
+				return err
+			}
+			expected := filepath.Join(dir, fmt.Sprintf("%x", sha256.Sum256(data)), "acceptance.zip")
+			if value != expected {
+				return fmt.Errorf("artifact path %q, want %q", value, expected)
+			}
+			path = value
+			return checkArtifact(path)
+		}),
+		resource.TestCheckResourceAttrWith(address, "base64sha256", func(v string) error { return checkAcceptanceHash(path)(v) }),
+		resource.TestCheckResourceAttrWith(address, "size", func(v string) error { return checkAcceptanceSize(path)(v) }))
 }
 
 func readAcceptanceArtifact(path, name string, mode os.FileMode) ([]byte, error) {

@@ -1,22 +1,20 @@
 ---
 page_title: "Terrable Packager Provider"
 description: |-
-  Package JavaScript, TypeScript and Rust Lambda handlers into deployment ZIPs.
+  Build AWS Lambda deployment ZIPs for an explicit target runtime.
 ---
 
 # Terrable Packager Provider
 
-Terrable Packager builds one AWS Lambda deployment ZIP per handler. Each
-entrypoint selects its own build, so one project can mix JavaScript,
-TypeScript and Rust. Build output defaults to `.terrable/build`. Add
-`.terrable/` to your project's `.gitignore`.
+Set `target_runtime` for each entrypoint. Use the same value for your
+Lambda resource. Add the default build directory `.terrable/` to
+your project's `.gitignore`.
 
 ## Requirements
 
-JavaScript and TypeScript use embedded esbuild. Install imported packages
-before running Terraform, typically with `npm ci`. Bundling requires no local
-Node.js installation. The nearest `package.json` can set the minimum Node
-syntax target through `engines.node`. The ZIP contains CommonJS `index.js`.
+JavaScript and TypeScript use embedded esbuild for the requested Node.js
+runtime. Install imported packages before planning. The ZIP contains
+CommonJS `index.js`.
 
 Rust uses the project's Cargo release profile to build a static Linux
 x86-64 `bootstrap` executable.
@@ -38,6 +36,7 @@ terraform {
 
 data "packager_bundle" "handler" {
   name              = "handler"
+  target_runtime    = "nodejs24.x"
   entrypoint        = "src/handler.ts"
   working_directory = path.root
   output_directory  = ".terrable/build"
@@ -46,8 +45,7 @@ data "packager_bundle" "handler" {
 
 The [bundle data source](data-sources/bundle.md) returns `artifact_path`,
 `base64sha256` and `size`. Use the path as the Lambda resource's `filename`
-and the hash as its `source_code_hash`. Terrable or your own
-`aws_lambda_function` resource sets the Lambda `runtime` and `handler`.
+and the hash as its `source_code_hash`. Set the Lambda `handler` on its resource.
 
 Packaging runs when Terraform reads the data source, normally during planning.
 Preserve the ZIP at the same path if plan and apply run on separate machines.

@@ -3,15 +3,18 @@
 [![CI](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/ci.yml/badge.svg)](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/ci.yml)
 
 Terrable Packager is an experimental Terraform provider that builds AWS
-Lambda deployment ZIPs from JavaScript, TypeScript and Rust. The source file
-selects the build. The `packager_bundle` data source returns the ZIP's path,
-SHA-256 hash and size. Terrable or your own `aws_lambda_function` resource
-sets the Lambda runtime and handler.
+Lambda deployment ZIPs. Set `target_runtime` to the same value as the
+Lambda resource's `runtime`. The provider checks the source extension
+against that target. You choose the Lambda handler.
 
-| Entrypoint | Build | ZIP contents |
+| Source and target | Build | ZIP contents |
 | --- | --- | --- |
-| JavaScript or TypeScript | Embedded [esbuild](https://esbuild.github.io/) v0.28.2 | CommonJS `index.js` |
-| Rust `.rs` | Cargo release build for Linux x86-64 | Executable `bootstrap` |
+| JavaScript or TypeScript, `nodejs22.x`, `nodejs24.x`, `nodejs26.x` | Embedded [esbuild](https://esbuild.github.io/) v0.28.2 | CommonJS `index.js` |
+| Rust `.rs`, `provided.al2023` | Cargo release build for Linux x86-64 | Executable `bootstrap` |
+
+**Migration from 0.3.x.** Supply `target_runtime` on every bundle, including
+Rust. Update callers that construct ZIP paths to read `artifact_path`.
+Keep modules that omit the new input on a compatible provider until updated.
 
 ## Package a handler
 
@@ -31,6 +34,7 @@ variable "node_runtime" {
 data "packager_bundle" "hello" {
   name              = "hello"
   entrypoint        = "src/hello.ts"
+  target_runtime    = var.node_runtime
   working_directory = path.root
 }
 
@@ -45,36 +49,34 @@ resource "aws_lambda_function" "hello" {
 }
 ```
 
-This writes `.terrable/build/hello.zip`. Add `.terrable/` to your project's
+This writes `.terrable/build/<sha256>/hello.zip`. Add `.terrable/` to your project's
 `.gitignore`. To change the destination, set `output_directory` to an absolute
 path or a path relative to `working_directory`, such as `"build/lambda"`.
 The data source also reports the ZIP's `size` in bytes.
 
-Terraform builds the ZIP when it reads the data source, usually during
-planning. If plan and apply run on different machines, preserve the ZIP at
-the same path or rebuild the plan on the apply runner.
+A plain `terraform apply` plans against the current local source. Packaging
+runs during the data source read, normally at plan time. Unknown inputs can
+defer the read until apply. The SHA-256 directory identifies the final ZIP
+bytes. Later builds leave earlier ZIPs available to saved plans.
+
+Keep the ZIP at its original absolute path if applying a saved plan on a
+different runner. Remove a hash directory only once no saved plan needs it.
+To run the overlapping-plan deployment check locally, set
+`PACKAGER_TEST_OVERLAP=1` alongside `PACKAGER_LAMBDA_ZIPS` below.
 
 ## Rust
 
-Point `entrypoint` at a Cargo binary source. A Terrable API module with Rust
-support passes each handler's `source` through to Packager and selects the
-Lambda settings per function. You can mix Rust and Node.js in one API.
+Point `entrypoint` at a Cargo binary source. For example:
 
 ```hcl
-module "api" {
-  source   = "../terrable"
-  api_name = "my_api"
-
-  handlers = {
-    MailboxMessages = {
-      source = "./api/src/bin/mailbox-messages.rs"
-      http   = { GET = "/v1/mailbox/messages" }
-    }
-  }
+data "packager_bundle" "messages" {
+  name           = "MailboxMessages"
+  entrypoint     = "./api/src/bin/mailbox-messages.rs"
+  target_runtime = "provided.al2023"
 }
 ```
 
-If you manage the Lambda directly, set `runtime = "provided.al2023"` and
+Set `runtime = "provided.al2023"` and
 `handler = "bootstrap"` on the [Lambda resource](docs/data-sources/bundle.md#example-usage)
 and use the default `x86_64` architecture.
 
@@ -154,25 +156,10 @@ outputs, such as CSS, fail to prevent silently dropping assets.
 
 ### Node.js compatibility
 
-Packager walks up from the handler's directory to the nearest `package.json`.
-Set `engines.node` there to target the lowest Node version your project supports.
-
-```json
-{
-  "engines": { "node": "^20.19.0 || >=22.12.0" }
-}
-```
-
-This example targets Node 20.19.0. Each package in a monorepo can declare its
-own range. Discovery stops at the first manifest even if it omits `engines.node`.
-Without a minimum (for example, `*` or `<24`), esbuild keeps its default
-syntax target. Invalid or unsatisfiable ranges fail the build.
-
-esbuild still reads `tsconfig.json` for options such as path aliases.
-Its TypeScript `target` setting doesn't select the Node version. Changing
-`engines.node` can change the ZIP hash on the next plan. It only controls
-syntax transforms. Choose a compatible Lambda runtime in Terraform and
-ensure it provides the APIs your code uses.
+The requested Lambda runtime determines esbuild's syntax target.
+`engines.node` no longer controls the build. esbuild reads TypeScript
+path aliases from `tsconfig.json`. Ensure the chosen runtime provides the
+APIs your code uses.
 
 ## Development
 
@@ -190,7 +177,7 @@ The Node.js smoke test bundles the TypeScript fixture with an empty `PATH`
 and invokes the generated handler in Node.js. Rust integration tests cover
 workspace packages, release settings, linker overrides and failed builds.
 Terraform acceptance tests check the ZIP contents, mode, hash and size,
-an update after changing only `engines.node`, and empty repeat plans.
+stable output after changing only `engines.node`, and empty repeat plans.
 
 Run `make ci` for the local test suite, formatting, race detection, `go vet`
 and provider compilation.

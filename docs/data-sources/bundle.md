@@ -2,21 +2,22 @@
 page_title: "packager_bundle Data Source - Terrable Packager"
 subcategory: ""
 description: |-
-  Package a JavaScript, TypeScript or Rust entrypoint into an AWS Lambda ZIP.
+  Package a handler for the requested runtime into an AWS Lambda ZIP.
 ---
 
 # packager_bundle (Data Source)
 
 Builds one AWS Lambda ZIP from the supplied entrypoint and returns its path,
 hash and size. The ZIP uses fixed timestamps and permissions for a stable
-hash given identical compiled contents. Configure the runtime and handler
-on `aws_lambda_function` or let the Terrable API module select them.
+hash given identical compiled contents. Use the same runtime on `packager_bundle`
+and `aws_lambda_function`. Configure the handler on the Lambda resource.
 
 ## Example usage
 
 ```terraform
 data "packager_bundle" "messages" {
   name              = "MailboxMessages"
+  target_runtime    = "provided.al2023"
   entrypoint        = "./api/src/bin/mailbox-messages.rs"
   working_directory = path.root
 }
@@ -39,14 +40,8 @@ without requiring Node.js. Install imported dependencies before planning.
 Node built-ins stay external. Native addons and additional assets are unsupported.
 Builds that emit multiple files fail.
 
-Packager looks for the nearest `package.json` starting in the entrypoint's
-directory. Its `engines.node` range sets the esbuild syntax target to the
-minimum supported Node version. For example, `"^20.10.0 || >=22"` targets
-20.10.0. If the first manifest omits the range, no manifest exists, or
-the range has no minimum above zero, esbuild keeps its default target.
-Invalid or unsatisfiable ranges fail the build. TypeScript path aliases
-still come from `tsconfig.json`. This setting cannot supply missing Node
-APIs or change the Lambda runtime.
+Use `nodejs22.x`, `nodejs24.x` or `nodejs26.x`. The Lambda target sets
+esbuild syntax compatibility. TypeScript aliases come from `tsconfig.json`.
 
 For Rust, use a `.rs` file that Cargo identifies as a binary target, such as
 `src/main.rs`, `src/bin/messages.rs` or a path configured in `[[bin]]`.
@@ -73,6 +68,7 @@ preserve the ZIP at the same path between runners.
 ## Arguments
 
 - `name` (required) sets the artifact filename without the `.zip` extension.
+- `target_runtime` (required) is the Lambda runtime identifier.
 - `entrypoint` (required) selects the handler source file.
 - `working_directory` (optional) resolves relative paths and defaults to
   the Terraform process working directory.
@@ -81,6 +77,6 @@ preserve the ZIP at the same path between runners.
 
 ## Attributes
 
-- `artifact_path` is the absolute path to the generated ZIP.
+- `artifact_path` is the absolute path to `<output_directory>/<sha256>/<name>.zip`. Keep each ZIP until all saved plans referencing it have expired.
 - `base64sha256` is the base64-encoded SHA-256 hash of the ZIP.
 - `size` is the artifact size in bytes.

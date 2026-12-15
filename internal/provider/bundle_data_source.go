@@ -15,6 +15,7 @@ var _ datasource.DataSource = (*bundleDataSource)(nil)
 type bundleDataSource struct{}
 
 type bundleDataSourceModel struct {
+	TargetRuntime    types.String `tfsdk:"target_runtime"`
 	Name             types.String `tfsdk:"name"`
 	Entrypoint       types.String `tfsdk:"entrypoint"`
 	WorkingDirectory types.String `tfsdk:"working_directory"`
@@ -35,7 +36,7 @@ func (d *bundleDataSource) Metadata(_ context.Context, req datasource.MetadataRe
 
 func (d *bundleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Builds a Lambda ZIP from JavaScript or TypeScript with embedded esbuild, or from a Rust binary entrypoint with Cargo.",
+		MarkdownDescription: "Builds a content-addressed ZIP for the requested Lambda runtime.",
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
 				Required:            true,
@@ -43,8 +44,9 @@ func (d *bundleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 			},
 			"entrypoint": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "JavaScript or TypeScript entrypoint, or a Cargo binary source (.rs) to compile for x86_64 Linux.",
+				MarkdownDescription: "Handler source or project file. The extension must match target_runtime.",
 			},
+			"target_runtime": schema.StringAttribute{Required: true, MarkdownDescription: "AWS Lambda runtime identifier. Use the same value as aws_lambda_function.runtime."},
 			"working_directory": schema.StringAttribute{
 				Optional:            true,
 				MarkdownDescription: "Directory used to resolve relative entrypoint and output paths. Defaults to the Terraform process working directory.",
@@ -78,6 +80,7 @@ func (d *bundleDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 
 	result, err := bundle.Build(ctx, bundle.Request{
 		Name:             config.Name.ValueString(),
+		TargetRuntime:    config.TargetRuntime.ValueString(),
 		Entrypoint:       config.Entrypoint.ValueString(),
 		WorkingDirectory: optionalString(config.WorkingDirectory),
 		OutputDirectory:  optionalString(config.OutputDirectory),
