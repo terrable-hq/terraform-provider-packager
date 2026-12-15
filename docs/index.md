@@ -25,6 +25,8 @@ Cargo can download dependencies and execute build scripts during planning.
 
 See [Python](python.md) for `python3.11` `python3.12` `python3.13` `python3.14` `python3.15` using uv for dependencies.
 
+See [Java](java.md) for `java21` `java25` using JDK matching the target plus Maven or Gradle.
+
 ## Example usage
 
 ```terraform

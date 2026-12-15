@@ -1,0 +1,21 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>example</groupId>
+    <artifactId>messages</artifactId>
+    <version>1.0.0</version>
+  </parent>
+  <artifactId>orders</artifactId>
+  <dependencies>
+    <dependency>
+      <groupId>example</groupId>
+      <artifactId>shared</artifactId>
+      <version>1.0.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-lang3</artifactId>
+      <version>3.18.0</version>
+    </dependency>
+  </dependencies>
+</project>
