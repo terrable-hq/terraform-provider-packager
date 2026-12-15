@@ -24,10 +24,11 @@ plugins can execute code. Packaging targets Lambda Linux x86-64. Only the runtim
 | [Ruby](docs/ruby.md) `ruby3.3` `ruby3.4` `ruby4.0` | Matching Ruby and Bundler for gems | Handler, explicit includes and pure gems in `vendor/bundle/` |
 | [Go](docs/go.md) `provided.al2023` | Go with CGO disabled | Executable `bootstrap` |
 
-**Migration from 0.3.x.** Rename `entrypoint` to `handler` and supply
-`target_runtime` on every bundle, including Rust. Read `artifact_path` for
-the ZIP location. If you use a custom handler, append its full Lambda name
-after `>>` before switching the Lambda resource to `resolved_handler`.
+**Upgrading from 0.2.0 to 0.4.0.** Rename `entrypoint` to `handler`, remove
+`rolldown_path` if present and supply `target_runtime` on every bundle.
+Read `artifact_path` for the ZIP location. If you use a custom handler,
+append its full Lambda name after `>>` before switching the Lambda resource
+to `resolved_handler`.
 
 ## First apply and dependency locks
 
@@ -291,7 +292,7 @@ provider_installation {
 
 Point the override at the directory containing the executable. Run
 `TF_CLI_CONFIG_FILE="$PWD/packager-dev.tfrc" terraform plan` from the consuming
-project. Rust support starts with Packager 0.3.1 on the Registry.
+project.
 
 ## Releases
 
