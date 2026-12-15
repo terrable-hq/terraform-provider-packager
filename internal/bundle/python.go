@@ -27,14 +27,14 @@ func buildPython(ctx context.Context, req Request) ([]File, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(stage)
-	version := runtimeVersion(req.TargetRuntime)
-	requirements, err := source.requirements(ctx, stage, version)
+	requirements, err := source.requirements(ctx, req, stage)
 	if err != nil {
 		return nil, err
 	}
 
 	// Lambda's Python 3.12+ runs on AL2023 (glibc 2.34). Earlier versions
 	// run on AL2. Use the older manylinux2014 baseline on those runtimes.
+	version := runtimeVersion(req.TargetRuntime)
 	platform := "x86_64-manylinux_2_34"
 	if version == "3.10" || version == "3.11" {
 		platform = "x86_64-manylinux2014"
@@ -119,18 +119,43 @@ func pythonSource(req Request, script []byte) (pythonDependencies, error) {
 	}
 }
 
-func (s pythonDependencies) requirements(ctx context.Context, stage, version string) (string, error) {
+func pythonWorkspace(ctx context.Context, dir string) (string, error) {
+	out, err := runTool(ctx, dir, nil, "uv", "workspace", "dir", "--project", dir)
+	if err != nil {
+		return "", fmt.Errorf("find uv workspace for %s: %w", dir, err)
+	}
+	root := strings.TrimRight(string(out), "\r\n")
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("invalid uv workspace directory %q for %s", root, dir)
+	}
+	return filepath.Clean(root), nil
+}
+
+func (s pythonDependencies) requirements(ctx context.Context, req Request, stage string) (string, error) {
 	if filepath.Base(s.path) == "requirements.txt" {
 		return s.path, nil
 	}
 	dir := filepath.Dir(s.path)
+	version := runtimeVersion(req.TargetRuntime)
+	lock := s.path + ".lock"
+	if s.project != "" {
+		// A workspace owns one lock, even if a member has its own uv.lock.
+		root, err := pythonWorkspace(ctx, dir)
+		if err != nil {
+			return "", err
+		}
+		lock = filepath.Join(root, "uv.lock")
+	}
+	if err := req.ensureLock(ctx, lock, func() ([]byte, error) {
+		return s.generateLock(ctx, req, lock, version)
+	}); err != nil {
+		return "", err
+	}
+
 	args := []string{"export", "--locked", "--no-build", "--no-default-groups", "--python", version}
 	if s.project != "" {
-		// Let uv verify workspace membership, scope the export to this package
-		// and reject missing or stale locks without changing the checkout.
-		args = append(args, "--package", s.project, "--no-emit-project")
+		args = append(args, "--project", dir, "--package", s.project, "--no-emit-project")
 	} else {
-		lock := s.path + ".lock"
 		data, err := os.ReadFile(lock)
 		if err != nil {
 			return "", fmt.Errorf("read script lock for %s: %w", s.path, err)
@@ -153,4 +178,45 @@ func (s pythonDependencies) requirements(ctx context.Context, stage, version str
 	}
 	path := filepath.Join(stage, "requirements.txt")
 	return path, os.WriteFile(path, out, 0o600)
+}
+
+// uv lock writes beside its input. Resolve in isolation so only ensureLock
+// can publish a lock in the checkout, even if another process creates one.
+func (s pythonDependencies) generateLock(ctx context.Context, req Request, lock, version string) ([]byte, error) {
+	work, err := os.MkdirTemp("", "packager-uv-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(work)
+	args := []string{"lock", "--no-build", "--python", version}
+	if s.project != "" {
+		if err := copyProject(filepath.Dir(lock), work, req.OutputDirectory, ".venv", "__pycache__"); err != nil {
+			return nil, err
+		}
+		// TMPDIR can itself be inside a workspace with broad member globs.
+		root, err := pythonWorkspace(ctx, work)
+		if err != nil {
+			return nil, err
+		}
+		owner, ownerErr := os.Stat(root)
+		staged, stagedErr := os.Stat(work)
+		if ownerErr != nil || stagedErr != nil || !os.SameFile(owner, staged) {
+			return nil, fmt.Errorf("temporary directory %s belongs to uv workspace %s", work, root)
+		}
+		args = append(args, "--project", work)
+	} else {
+		data, err := os.ReadFile(s.path)
+		if err != nil {
+			return nil, err
+		}
+		script := filepath.Join(work, filepath.Base(s.path))
+		if err := os.WriteFile(script, data, 0o600); err != nil {
+			return nil, err
+		}
+		args = append(args, "--script", script)
+	}
+	if _, err := runTool(ctx, work, nil, "uv", args...); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(filepath.Join(work, filepath.Base(lock)))
 }

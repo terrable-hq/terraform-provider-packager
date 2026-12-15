@@ -82,6 +82,35 @@ func TestAccBundleDataSourceIgnoresEngineChange(t *testing.T) {
 	})
 }
 
+func TestAccBundleDataSourceFirstLock(t *testing.T) {
+	if os.Getenv("TF_ACC") != "1" {
+		t.Skip("set TF_ACC=1 to run Terraform acceptance tests")
+	}
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "local"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string]string{
+		"package.json":       `{"private":true,"dependencies":{"message":"file:./local"}}`,
+		"handler.js":         `exports.handler = () => require("message")`,
+		"local/package.json": `{"name":"message","version":"1.0.0"}`,
+		"local/index.js":     `module.exports = "Hello from Terrable"`,
+	} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkBundleAndRepeatPlan(t, root, acceptanceFixture{
+		target: "nodejs24.x", entrypoint: "handler.js", check: checkNodeArtifact,
+	}, "")
+	if data, err := os.ReadFile(filepath.Join(root, "package-lock.json")); err != nil || len(data) == 0 {
+		t.Fatalf("expected a generated npm lock: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "node_modules")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected node_modules in checkout: %v", err)
+	}
+}
+
 func TestAccBundleDataSourceRust(t *testing.T) {
 	testAccBundle(t, acceptanceFixture{
 		target: "provided.al2023", directory: "rust",
@@ -103,6 +132,11 @@ func testAccBundle(t *testing.T, fixture acceptanceFixture, outputDirectory stri
 	if err := os.CopyFS(workingDirectory, os.DirFS(source)); err != nil {
 		t.Fatalf("copy fixture: %v", err)
 	}
+	checkBundleAndRepeatPlan(t, workingDirectory, fixture, outputDirectory)
+}
+
+func checkBundleAndRepeatPlan(t *testing.T, workingDirectory string, fixture acceptanceFixture, outputDirectory string) {
+	t.Helper()
 	config := acceptanceBundleConfig(workingDirectory, fixture.entrypoint, outputDirectory, fixture.target)
 	if outputDirectory == "" {
 		outputDirectory = ".terrable/build"

@@ -126,9 +126,21 @@ func TestPythonIntegrationLinuxWheels(t *testing.T) {
 		t.Fatal(err)
 	}
 	scriptContents(t, files, "ujson.cpython-312-x86_64-linux-gnu.so")
+	if _, err := os.Stat(filepath.Join(req.WorkingDirectory, "uv.lock")); !os.IsNotExist(err) {
+		t.Fatalf("requirements.txt should not create a uv.lock, got %v", err)
+	}
 }
 
-func TestPythonIntegrationLockedDependencies(t *testing.T) {
+func pythonLockContents(t *testing.T, root, lock string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, lock))
+	if err != nil || len(data) == 0 {
+		t.Fatalf("expected a generated %s: %v", lock, err)
+	}
+	return data
+}
+
+func TestPythonIntegrationScriptLocks(t *testing.T) {
 	if os.Getenv("PACKAGER_INTEGRATION") != "1" {
 		t.Skip("set PACKAGER_INTEGRATION=1 to check uv locks")
 	}
@@ -140,14 +152,12 @@ func TestPythonIntegrationLockedDependencies(t *testing.T) {
 			body = strings.Replace(body, "idna==3.10", "toolz==1.0.0", 1)
 		}
 		writeSource(t, root, script, body)
-		if _, err := runTool(t.Context(), root, nil, "uv", "lock", "--script", script, "--python", "3.13"); err != nil {
-			t.Fatal(err)
-		}
 		req.Entrypoint = filepath.Join(root, script)
 		files, err := buildPython(t.Context(), req)
 		if err != nil {
 			t.Fatal(err)
 		}
+		pythonLockContents(t, root, script+".lock")
 		want, other := "idna", "toolz"
 		if script == "admin.py" {
 			want, other = other, want
@@ -159,25 +169,101 @@ func TestPythonIntegrationLockedDependencies(t *testing.T) {
 			}
 		}
 	}
+	before := pythonLockContents(t, root, "admin.py.lock")
 	writeSource(t, root, "admin.py", inlineScript)
 	if _, err := buildPython(t.Context(), req); err == nil || !strings.Contains(err.Error(), "admin.py.lock") {
 		t.Fatalf("expected stale script lock diagnostic, got %v", err)
 	}
+	if !bytes.Equal(before, pythonLockContents(t, root, "admin.py.lock")) {
+		t.Fatal("stale script lock changed")
+	}
+}
 
-	writeSource(t, root, "pyproject.toml", "[tool.uv.workspace]\nmembers=['api']")
+func TestPythonIntegrationWorkspaceLock(t *testing.T) {
+	if os.Getenv("PACKAGER_INTEGRATION") != "1" {
+		t.Skip("set PACKAGER_INTEGRATION=1 to check uv locks")
+	}
+	req := scriptRequest(t, "api/src/invoice.py", "python3.13")
+	root := req.WorkingDirectory
+	writeSource(t, root, "pyproject.toml", "[tool.uv.workspace]\nmembers=['api', 'admin']")
 	writeSource(t, root, "api/pyproject.toml", "[project]\nname='shop'\nversion='1.0'\nrequires-python='>=3.12'\ndependencies=['idna==3.10']")
 	writeSource(t, root, "api/src/invoice.py", "import idna")
-	req.Entrypoint = filepath.Join(root, "api/src/invoice.py")
-	if _, err := runTool(t.Context(), root, nil, "uv", "lock", "--python", "3.13"); err != nil {
-		t.Fatal(err)
+	writeSource(t, root, "admin/pyproject.toml", "[project]\nname='admin'\nversion='1.0'\nrequires-python='>=3.12'\ndependencies=['toolz==1.0.0']")
+	writeSource(t, root, "admin/src/invoice.py", "import toolz")
+	member := req
+	member.WorkingDirectory = filepath.Join(root, "api")
+	if _, err := buildPython(t.Context(), member); err == nil || !strings.Contains(err.Error(), "working_directory") {
+		t.Fatalf("expected a diagnostic for a missing lock above working_directory, got %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(root, "uv.lock")); !os.IsNotExist(err) {
+		t.Fatalf("created a lock above working_directory, got %v", err)
+	}
+	t.Run("first plan", func(t *testing.T) {
+		for _, tc := range []struct{ member, want, other string }{
+			{"api", "idna", "toolz"},
+			{"admin", "toolz", "idna"},
+		} {
+			t.Run(tc.member, func(t *testing.T) {
+				t.Parallel()
+				r := req
+				r.Entrypoint = filepath.Join(root, tc.member, "src/invoice.py")
+				files, err := buildPython(t.Context(), r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				scriptContents(t, files, tc.want+"/__init__.py")
+				for _, file := range files {
+					if strings.HasPrefix(file.Path, tc.other+"/") {
+						t.Fatalf("%s contains %s from another member", tc.member, tc.other)
+					}
+				}
+				if _, err := os.Stat(filepath.Join(root, tc.member, "uv.lock")); !os.IsNotExist(err) {
+					t.Fatalf("workspace member should not have a local lock, got %v", err)
+				}
+			})
+		}
+	})
+	before := pythonLockContents(t, root, "uv.lock")
+	if _, err := buildPython(t.Context(), member); err != nil {
+		t.Fatalf("reuse existing parent workspace lock: %v", err)
+	}
+	writeSource(t, root, "api/pyproject.toml", "[project]\nname='shop'\nversion='1.0'\nrequires-python='>=3.12'\ndependencies=[]")
+	if _, err := buildPython(t.Context(), req); err == nil || !strings.Contains(err.Error(), "uv.lock") {
+		t.Fatalf("expected stale project lock diagnostic, got %v", err)
+	}
+	if !bytes.Equal(before, pythonLockContents(t, root, "uv.lock")) {
+		t.Fatal("workspace lock changed")
+	}
+	if _, err := os.Stat(filepath.Join(root, "api/uv.lock")); !os.IsNotExist(err) {
+		t.Fatalf("stale workspace lock was hidden by a new member lock, got %v", err)
+	}
+}
+
+func TestPythonIntegrationProjectLock(t *testing.T) {
+	if os.Getenv("PACKAGER_INTEGRATION") != "1" {
+		t.Skip("set PACKAGER_INTEGRATION=1 to check uv locks")
+	}
+	req := scriptRequest(t, "src/orders.py", "python3.13")
+	root := req.WorkingDirectory
+	writeSource(t, root, "pyproject.toml", "[project]\nname='orders'\nversion='1.0'\nrequires-python='>=3.12'\ndependencies=['idna==3.10']")
+	writeSource(t, root, "src/orders.py", "import idna")
 	files, err := buildPython(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scriptContents(t, files, "idna/__init__.py")
-	writeSource(t, root, "api/pyproject.toml", "[project]\nname='shop'\nversion='1.0'\nrequires-python='>=3.12'\ndependencies=[]")
-	if _, err := buildPython(t.Context(), req); err == nil || !strings.Contains(err.Error(), "uv.lock") {
-		t.Fatalf("expected stale project lock diagnostic, got %v", err)
+	pythonLockContents(t, root, "uv.lock")
+}
+
+func TestPythonLockOutsideWorkingDirectory(t *testing.T) {
+	req := scriptRequest(t, "linked/orders.py", "python3.13")
+	other := t.TempDir()
+	writeSource(t, other, "orders.py", inlineScript)
+	if err := os.Symlink(other, filepath.Join(req.WorkingDirectory, "linked")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if _, err := buildPython(t.Context(), req); err == nil || !strings.Contains(err.Error(), "working_directory") {
+		t.Fatalf("expected lock boundary check before calling uv, got %v", err)
 	}
 }

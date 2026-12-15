@@ -37,9 +37,11 @@ that exports `handler`. Set the Lambda resource's `runtime` to your chosen
 Node.js runtime and `handler` to `"index.handler"`.
 Embedded esbuild creates a single CommonJS `index.js`
 without requiring Node.js for standalone files. When dependencies are
-declared, put npm, pnpm or Yarn on PATH and commit the matching lockfile.
-Packager installs from that lock in a private workspace during planning.
-Installation scripts are always disabled. A missing or stale lock fails planning.
+declared, put npm, pnpm or Yarn on PATH. A missing lock is generated for
+the owning project or workspace. Set `packageManager` in `package.json`
+to choose the manager. With no manager, lockfile or workspace configuration,
+Packager uses npm. Installation runs in a private workspace with lifecycle
+scripts disabled.
 Node built-ins stay external. Native addons and additional assets are unsupported.
 Builds that emit multiple files fail.
 
@@ -68,11 +70,18 @@ lockfile for read-only sources. Cargo's build cache is under
 `output_directory/.cargo`. If plan and apply run on separate machines,
 preserve the ZIP at the same path between runners.
 
+## First-run lockfiles
+
+A plan or apply can write missing locks for Node.js, Python uv projects or
+inline scripts, and Ruby Gemfiles. Commit these files for repeatable builds
+and read-only checkouts. If an existing lock is stale, update it using the
+project's package manager. Packager leaves existing locks in place.
+
 ## Additional entrypoints
 
 | Source | Project discovery |
 | --- | --- |
-| [Python](../python.md) `.py` | Requirements, a locked uv project or locked inline dependencies |
+| [Python](../python.md) `.py` | Requirements, a uv project or inline dependencies |
 | [Java](../java.md) `.java` | The Maven or Gradle module owning the class and its dependencies |
 | [.NET](../dotnet.md) `.cs` or `.csproj` | A standalone executable or the named project and its references |
 | [Ruby](../ruby.md) `.rb` | The nearest Gemfile within the project and its lock |

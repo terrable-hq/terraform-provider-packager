@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -21,9 +22,6 @@ func buildRuby(ctx context.Context, req Request) ([]File, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		if _, err := os.Stat(gemfile + ".lock"); err != nil {
-			return nil, fmt.Errorf("Ruby dependencies need a current Gemfile.lock beside %s: %w", gemfile, err)
-		}
 		deps, err := rubyGems(ctx, req, gemfile)
 		if err != nil {
 			return nil, err
@@ -36,20 +34,31 @@ func buildRuby(ctx context.Context, req Request) ([]File, error) {
 // FORCE_RUBY_PLATFORM skips platform-specific gems, but some "ruby" gems
 // compile C extensions from source. Reject those before RubyGems builds them.
 const installRubyGems = `
+%w[BUNDLE_ONLY BUNDLE_WITH BUNDLE_BIN].each { |name| ENV.delete(name) }
 require "bundler"
-require "bundler/cli"
+abort "Packager requires Bundler 2.5.6 or later for isolated locks" if Gem::Version.new(Bundler::VERSION) < Gem::Version.new("2.5.6")
 
 target = ARGV.fetch(0)
 abort "expected Ruby #{target}.x, found #{RUBY_VERSION}" unless RUBY_VERSION.start_with?("#{target}.")
-Bundler.locked_gems.specs.each do |spec|
-  abort "expected a registry gem: #{spec.name}" unless spec.source.is_a?(Bundler::Source::Rubygems)
-end
 Gem.pre_install do |installer|
   spec = installer.spec
   abort "unsupported native gem #{spec.full_name}" unless spec.platform == "ruby" && spec.extensions.empty?
   true
 end
-Bundler::CLI.start(["install", "--quiet", "--no-cache"])
+begin
+  definition = Bundler.definition(nil, Pathname.new(ARGV.fetch(1)))
+  abort "custom Gemfile lock paths are unsupported" unless File.expand_path(definition.lockfile.to_s) == File.expand_path(ARGV.fetch(1))
+  definition.validate_runtime!
+  definition.dependencies.each do |dep|
+    abort "expected a registry gem: #{dep.name}" if dep.source && !dep.source.is_a?(Bundler::Source::Rubygems)
+  end
+  definition.locked_gems&.specs&.each do |spec|
+    abort "expected a registry gem: #{spec.name}" unless spec.source.is_a?(Bundler::Source::Rubygems)
+  end
+  Bundler::Installer.install(Bundler.root, definition)
+rescue Bundler::BundlerError => e
+  abort e.message
+end
 `
 
 func rubyGems(ctx context.Context, req Request, gemfile string) ([]File, error) {
@@ -59,23 +68,52 @@ func rubyGems(ctx context.Context, req Request, gemfile string) ([]File, error) 
 	}
 	defer os.RemoveAll(stage)
 	version := runtimeVersion(req.TargetRuntime)
-	env := []string{
-		"BUNDLE_GEMFILE=" + gemfile,
-		"BUNDLE_PATH=" + stage,
-		"BUNDLE_IGNORE_CONFIG=true",
-		"BUNDLE_DISABLE_SHARED_GEMS=true",
-		"BUNDLE_FROZEN=true",
-		"BUNDLE_FORCE_RUBY_PLATFORM=true",
-		"BUNDLE_VERSION=system",
-		"BUNDLE_WITHOUT=development:test",
+	lock := gemfile + ".lock"
+	install := func(destination, lockfile string, frozen bool) error {
+		env := []string{
+			"BUNDLE_GEMFILE=" + gemfile,
+			"BUNDLE_PATH=" + destination,
+			"BUNDLE_IGNORE_CONFIG=true",
+			"BUNDLE_DISABLE_SHARED_GEMS=true",
+			fmt.Sprintf("BUNDLE_FROZEN=%t", frozen),
+			"BUNDLE_FORCE_RUBY_PLATFORM=true",
+			"BUNDLE_LOCKFILE_CHECKSUMS=true",
+			"BUNDLE_VERSION=system",
+			"BUNDLE_WITHOUT=development:test",
+		}
+		_, err := runTool(ctx, filepath.Dir(gemfile), env, "ruby", "-e", installRubyGems, version, lockfile)
+		return err
 	}
-	if _, err := runTool(ctx, filepath.Dir(gemfile), env, "ruby", "-e", installRubyGems, version); err != nil {
-		return nil, fmt.Errorf("install pure Ruby gems for %s with Bundler using %s.lock: %w", req.TargetRuntime, gemfile, err)
+
+	// Only publish the first lock after installation has checked the gems.
+	// Keep the Gemfile in place so its relative references resolve normally.
+	destination := filepath.Join(stage, "initial")
+	var generated []byte
+	if err := req.ensureLock(ctx, lock, func() ([]byte, error) {
+		candidate := filepath.Join(stage, "Gemfile.lock")
+		if err := install(destination, candidate, false); err != nil {
+			return nil, err
+		}
+		generated, err = os.ReadFile(candidate)
+		return generated, err
+	}); err != nil {
+		return nil, err
+	}
+	// A different process may have published its own lock during resolution.
+	current, err := os.ReadFile(lock)
+	if err != nil {
+		return nil, err
+	}
+	if generated == nil || !bytes.Equal(generated, current) {
+		destination = filepath.Join(stage, "frozen")
+		if err := install(destination, lock, true); err != nil {
+			return nil, fmt.Errorf("install pure Ruby gems for %s with Bundler using %s: %w", req.TargetRuntime, lock, err)
+		}
 	}
 
 	// The runtime looks up gems under vendor/bundle/ruby/<major.minor>.0.
 	// Exclude Bundler's downloads and host-specific executable wrappers.
-	files, err := filesFromDirectory(stage, "vendor/bundle")
+	files, err := filesFromDirectory(destination, "vendor/bundle")
 	if err != nil {
 		return nil, err
 	}

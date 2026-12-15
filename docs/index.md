@@ -15,10 +15,12 @@ your project's `.gitignore`.
 Packaging targets Linux x86-64. Install the tools for your handlers on the
 Terraform runner. Plan only trusted projects because build tools can execute
 code. A fresh apply restores dependencies and builds your current code.
+Planning can create missing Node.js, uv and Bundler lockfiles in the project.
+Commit them for repeatable builds. Stale locks fail planning.
 
 | Handler | Target runtime | Build requirements |
 | --- | --- | --- |
-| JavaScript or TypeScript | `nodejs22.x`, `nodejs24.x`, `nodejs26.x` | Embedded esbuild. Use npm, pnpm or Yarn with a lockfile for dependencies. |
+| JavaScript or TypeScript | `nodejs22.x`, `nodejs24.x`, `nodejs26.x` | Embedded esbuild. Use npm, pnpm or Yarn for dependencies. |
 | Rust | `provided.al2023` | Cargo with the `x86_64-unknown-linux-musl` target |
 | [Python](python.md) | `python3.11` through `python3.15` | uv for dependencies |
 | [Java](java.md) | `java21`, `java25` | Matching JDK and Maven or Gradle |

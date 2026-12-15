@@ -84,8 +84,32 @@ require("node:assert/strict").deepEqual([handler(3), handler(4)], [true, false])
 				t.Fatal(err)
 			}
 			writeSource(t, root, "node_modules/is-odd/index.js", "module.exports = () => false")
-			if _, err := build(); err == nil || !strings.Contains(strings.ToLower(err.Error()), "lock") {
-				t.Fatalf("expected a missing lockfile error despite node_modules, got %v", err)
+			t.Setenv("CI", "true") // pnpm and modern Yarn normally freeze installs here.
+			before := nodeSourceTree(t, root)
+			unlocked, err := Build(t.Context(), r)
+			if err != nil || unlocked != first {
+				t.Fatalf("first build without a lock: %+v, %v, expected %+v", unlocked, err, first)
+			}
+			after := nodeSourceTree(t, root)
+			path := filepath.Join(root, tc.lock)
+			if after[path] == "" {
+				t.Fatalf("missing generated %s", path)
+			}
+			delete(after, path)
+			if !maps.Equal(before, after) {
+				t.Fatal("initial resolution changed more than the lockfile")
+			}
+			if repeat, err := build(); err != nil || repeat != first {
+				t.Fatalf("build with generated lock: %+v, %v, expected %+v", repeat, err, first)
+			}
+			if tc.project == "yarn-classic" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				writeSource(t, root, ".yarnrc.yml", "nodeLinker: node-modules")
+				if _, err := build(); err == nil || !strings.Contains(err.Error(), "Yarn Classic") {
+					t.Fatalf("expected refusal to create a Classic lock for modern Yarn, got %v", err)
+				}
 			}
 		})
 	}

@@ -27,6 +27,23 @@ plugins can execute code. Packaging targets Lambda Linux x86-64. Only the runtim
 Rust. Update callers that construct ZIP paths to read `artifact_path`.
 Keep modules that omit the new input on a compatible provider until updated.
 
+## First apply and dependency locks
+
+For Node.js, uv projects, Python scripts with inline dependencies and Ruby
+Gemfiles, start with the dependency declaration alone. After `terraform init`,
+run `terraform apply`. Packager resolves and installs the dependencies and
+writes any missing lockfile into the project. A separate `terraform plan`
+can also create these files, even if you never apply that plan.
+
+Review and commit generated locks. Until you do, two checkouts can resolve
+different versions, including dependencies of dependencies. A runner with a
+read-only checkout needs the locks in advance and a writable `output_directory`.
+If a manifest change makes a lock stale, planning fails. Update that lock with
+the project's package manager and commit it alongside the manifest.
+
+Standalone files without dependencies need no lock. Python `requirements.txt`
+continues to work directly. Rust retains Cargo's own lockfile behaviour.
+
 ## Package a handler
 
 ```hcl
@@ -158,23 +175,28 @@ You only need the ZIP for a saved plan's apply.
 
 ## JavaScript and TypeScript
 
-Export a function named `handler`. A standalone file with no declared
-dependencies uses embedded esbuild alone. For projects with dependencies,
+Export a function named `handler`. A standalone file without declared
+dependencies or a lock uses embedded esbuild alone. For managed projects,
 make the chosen package manager available on PATH. A normal Terraform plan
 or apply restores dependencies from a clean checkout in a private workspace.
 
-| Manager | Required lockfile | Installation |
+| Manager | Lockfile | Installation |
 | --- | --- | --- |
 | npm | `package-lock.json` or `npm-shrinkwrap.json` | `npm ci --ignore-scripts` |
 | pnpm | `pnpm-lock.yaml` | Frozen install with scripts disabled |
 | Yarn Classic | `yarn.lock` | Frozen install with scripts disabled |
 | Yarn 3 or 4 | `yarn.lock` | Immutable install with the build step skipped |
 
-Declare the manager in `packageManager` when using Corepack. Packager checks
-the owning package and its workspace declarations before using a parent
-lockfile. Missing, conflicting or stale locks fail the build. Existing
-`node_modules` cannot satisfy a missing lock. The provider can share one
-install for handlers in an unchanged workspace during the same process.
+Set `packageManager` in `package.json` to choose the manager explicitly.
+Packager checks workspace membership before using a parent lock. With no
+lock or explicit manager, `pnpm-workspace.yaml` selects pnpm, and `.yarnrc`
+or `.yarnrc.yml` selects Yarn. With no hints, Packager defaults to npm and
+writes `package-lock.json`. Conflicting choices fail planning. For modern Yarn,
+pin the intended version in `packageManager` so Corepack selects Yarn 3 or 4.
+
+The first resolution runs in a private copy. Packager then installs from the
+lock without changing the project's `node_modules`. Handlers in an unchanged
+workspace can share one install during the same provider process.
 
 Lifecycle scripts stay disabled. Git dependencies that may run packaging hooks
 are unsupported. Use portable dependencies that work without
