@@ -13,10 +13,16 @@ import (
 	"testing/fstest"
 )
 
-type handler struct {
-	Entrypoint string
-	Runtime    string
-	Handler    string
+type deploymentCase struct {
+	Handler         string
+	Runtime         string
+	ExpectedHandler string `json:"expected_handler"`
+}
+
+// Only extract the file to stage. The AWS handler is an independent expectation.
+func (c deploymentCase) sourcePath() string {
+	file, _, _ := strings.Cut(c.Handler, ">>")
+	return path.Clean(strings.TrimSpace(file))
 }
 
 // Read projects from disk because go:embed excludes nested Go modules.
@@ -41,56 +47,60 @@ func (f fixtureFS) ReadDir(dir string) ([]fs.DirEntry, error) {
 	}), err
 }
 
-func copyFixture(t *testing.T, source fs.FS, dest string) map[string]handler {
+func copyFixture(t *testing.T, source fs.FS, dest string) map[string]deploymentCase {
 	t.Helper()
 	raw, err := fs.ReadFile(source, "cases.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var handlers map[string]handler
-	if err := json.Unmarshal(raw, &handlers); err != nil {
+	var cases map[string]deploymentCase
+	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
 	}
-	if len(handlers) == 0 {
+	if len(cases) == 0 {
 		t.Fatal("cases.json has no deployment cases")
 	}
 	projects := make(map[string]bool)
-	for name, h := range handlers {
-		entry := path.Clean(h.Entrypoint)
+	for name, c := range cases {
+		entry := c.sourcePath()
 		project, _, nested := strings.Cut(entry, "/")
 		if !nested || !fs.ValidPath(entry) || !filepath.IsLocal(name) || filepath.Base(name) != name ||
-			h.Runtime == "" || h.Handler == "" {
-			t.Fatalf("invalid Lambda case %q: %+v", name, h)
+			c.Runtime == "" || c.ExpectedHandler == "" {
+			t.Fatalf("invalid Lambda case %q: %+v", name, c)
 		}
 		projects[project] = true
 	}
 	if err := os.CopyFS(dest, fixtureFS{source, projects}); err != nil {
 		t.Fatal(err)
 	}
-	for name, h := range handlers {
-		if file, err := os.Stat(filepath.Join(dest, h.Entrypoint)); err != nil || !file.Mode().IsRegular() {
-			t.Fatalf("%s: missing fixture entrypoint %s", name, h.Entrypoint)
+	for name, c := range cases {
+		if file, err := os.Stat(filepath.Join(dest, c.sourcePath())); err != nil || !file.Mode().IsRegular() {
+			t.Fatalf("%s: missing fixture source %s", name, c.sourcePath())
 		}
 	}
-	return handlers
+	return cases
 }
 
 func TestCopyFixture(t *testing.T) {
 	source := fstest.MapFS{
-		"cases.json":                    {Data: []byte(`{"Example":{"entrypoint":"./example/main.go","runtime":"provided.al2023","handler":"bootstrap"}}`)},
+		"cases.json": {Data: []byte(`{
+			"Example":{"handler":"./example/main.go","runtime":"provided.al2023","expected_handler":"bootstrap"},
+			"Explicit":{"handler":"./java/Messages.java>>example.Messages::list","runtime":"java21","expected_handler":"example.Messages::list"}
+		}`)},
 		"main.tf":                       {},
 		"example/go.mod":                {Data: []byte("module example\n")},
 		"example/main.go":               {Data: []byte("package main\n")},
 		"example/.config/settings":      {},
 		"example/node_modules/local.js": {},
 		"example/target/local":          {},
+		"java/Messages.java":            {},
 		"other/main.go":                 {},
 	}
 	root := t.TempDir()
 	copyFixture(t, source, root)
 	// Compare the files we stage. Windows can report different modification
 	// times for the same directory through ReadDir and Stat.
-	for _, name := range []string{"cases.json", "main.tf", "example/go.mod", "example/main.go", "example/.config/settings"} {
+	for _, name := range []string{"cases.json", "main.tf", "example/go.mod", "example/main.go", "example/.config/settings", "java/Messages.java"} {
 		data, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil || !bytes.Equal(data, source[name].Data) {
 			t.Fatalf("missing or changed fixture file %s: %v", name, err)
@@ -107,8 +117,8 @@ func TestCopyFixture(t *testing.T) {
 // distinct runtime strings, so dropping a case cannot silently reduce coverage.
 func TestDeploymentCasesCoverEveryProject(t *testing.T) {
 	projects := map[string]bool{}
-	for _, h := range copyFixture(t, os.DirFS("."), t.TempDir()) {
-		project, _, _ := strings.Cut(path.Clean(h.Entrypoint), "/")
+	for _, c := range copyFixture(t, os.DirFS("."), t.TempDir()) {
+		project, _, _ := strings.Cut(c.sourcePath(), "/")
 		projects[project] = true
 	}
 	entries, err := os.ReadDir(".")

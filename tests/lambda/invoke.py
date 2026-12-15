@@ -61,7 +61,7 @@ def invoke(archive, case):
                 "docker", "run", "--rm", "--network=none", "--platform=linux/amd64",
                 *mounts,
                 "--mount", f"type=bind,src={HERE}/event.json,dst=/tmp/event.json,readonly",
-                "--entrypoint", "/bin/sh", image, "-ec", INVOKE, "sh", case["handler"],
+                "--entrypoint", "/bin/sh", image, "-ec", INVOKE, "sh", case["expected_handler"],
             ],
             stdout=subprocess.PIPE, check=True,
         )

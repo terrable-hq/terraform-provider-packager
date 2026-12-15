@@ -1,13 +1,45 @@
 package bundle
 
 import (
+	"bytes"
 	"context"
+	"debug/pe"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+func dotnetFramework(target string) string {
+	return "net" + runtimeVersion(target) + ".0"
+}
+
+func defaultDotnetHandler(r Request, files []File) (string, error) {
+	assemblies, err := publishedDotnetAssemblies(files, dotnetFramework(r.TargetRuntime))
+	if err != nil {
+		return "", err
+	}
+	if len(assemblies) != 1 {
+		return "", fmt.Errorf("multiple published .NET assemblies for %s, specify the handler explicitly", r.Entrypoint)
+	}
+	assembly := assemblies[0]
+	name := strings.TrimSuffix(assembly.Path, ".dll")
+	if filepath.Ext(r.Entrypoint) == ".cs" {
+		return name, nil
+	}
+	// A managed executable also has a .dll suffix. Use the published PE
+	// header so inherited or conditional MSBuild settings are respected.
+	image, err := pe.NewFile(bytes.NewReader(assembly.Data))
+	if err != nil {
+		return "", fmt.Errorf("read .NET assembly %s: %w", assembly.Path, err)
+	}
+	defer image.Close()
+	if image.Characteristics&pe.IMAGE_FILE_DLL == 0 {
+		return name, nil
+	}
+	return name + "::" + name + ".Function::FunctionHandler", nil
+}
 
 func buildDotnet(ctx context.Context, req Request) ([]File, error) {
 	stage, err := os.MkdirTemp("", "packager-dotnet-")
@@ -30,7 +62,7 @@ func buildDotnet(ctx context.Context, req Request) ([]File, error) {
 		}
 	}
 	publish := filepath.Join(stage, "publish")
-	framework := "net" + runtimeVersion(req.TargetRuntime) + ".0"
+	framework := dotnetFramework(req.TargetRuntime)
 	// Keep project references relative to the original .csproj, with fresh
 	// intermediates for every publish. NuGet resolves for Lambda Linux x64,
 	// while AnyCPU keeps managed IL executable on ARM development machines.
@@ -46,7 +78,7 @@ func buildDotnet(ctx context.Context, req Request) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkDotnetPublish(files, framework); err != nil {
+	if _, err := publishedDotnetAssemblies(files, framework); err != nil {
 		return nil, err
 	}
 	return files, nil
@@ -54,25 +86,34 @@ func buildDotnet(ctx context.Context, req Request) ([]File, error) {
 
 // Projects may override AssemblyName. Verify the published set without
 // assuming that either the Terraform name or project basename is the assembly.
-func checkDotnetPublish(files []File, framework string) error {
-	names := make(map[string]bool, len(files))
+func publishedDotnetAssemblies(files []File, framework string) ([]File, error) {
+	byPath := make(map[string]File, len(files))
 	for _, file := range files {
-		names[file.Path] = true
+		byPath[file.Path] = file
 	}
+	var assemblies []File
 	for _, file := range files {
 		stem, ok := strings.CutSuffix(file.Path, ".runtimeconfig.json")
-		if !ok || strings.Contains(stem, "/") || !names[stem+".deps.json"] || !names[stem+".dll"] {
+		if !ok || stem == "" || strings.Contains(stem, "/") {
+			continue
+		}
+		assembly, hasAssembly := byPath[stem+".dll"]
+		_, hasDeps := byPath[stem+".deps.json"]
+		if !hasAssembly || !hasDeps {
 			continue
 		}
 		var config struct {
 			RuntimeOptions struct{ TFM string }
 		}
 		if err := json.Unmarshal(file.Data, &config); err != nil {
-			return fmt.Errorf("read %q: %w", file.Path, err)
+			return nil, fmt.Errorf("read %q: %w", file.Path, err)
 		}
 		if config.RuntimeOptions.TFM == framework {
-			return nil
+			assemblies = append(assemblies, assembly)
 		}
 	}
-	return fmt.Errorf("expected a managed %s Lambda assembly with matching .deps.json and .runtimeconfig.json at the publish root", framework)
+	if len(assemblies) == 0 {
+		return nil, fmt.Errorf("expected a managed %s Lambda assembly with matching .deps.json and .runtimeconfig.json at the publish root", framework)
+	}
+	return assemblies, nil
 }

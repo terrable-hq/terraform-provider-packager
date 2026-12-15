@@ -9,12 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 )
 
-// A Session lives for one provider process. Builds from other Terraform
-// invocations never share mutable directories or wait on stale lock files.
-type Session struct{ installs sync.Map }
 type installKey struct {
 	root, target, tool string
 	digest             [32]byte
@@ -23,15 +19,6 @@ type installation struct {
 	done chan struct{}
 	dir  string
 	err  error
-}
-
-// Close releases all private workspaces once the provider has stopped serving.
-func (s *Session) Close() {
-	s.installs.Range(func(k, v any) bool {
-		s.installs.Delete(k)
-		_ = os.RemoveAll(v.(*installation).dir)
-		return true
-	})
 }
 
 type nodeAction int

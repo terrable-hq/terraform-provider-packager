@@ -6,17 +6,30 @@ Ensure `java` and the project's build tool (`mvn` or `gradle`) are on `PATH`.
 The build uses the installed tool. Supply registry credentials as you would for
 a normal build. Only plan trusted projects because build plugins can run code.
 
-Point `entrypoint` at a Java source file. Use the same runtime when creating
-the Lambda function and set its handler to the fully qualified class and method.
-For the [Maven](../tests/lambda/maven/) and [Gradle](../tests/lambda/gradle/)
-examples the handler is `example.Messages::list`.
+Set `handler` to the Java source path. Packager uses the package declaration
+and filename to resolve the fully qualified class name. The [Gradle example](../tests/lambda/gradle/orders/src/main/java/example/Messages.java)
+implements `RequestHandler`, so `orders/src/main/java/example/Messages.java`
+resolves to `example.Messages`.
+
+For a specific method, append `>>` and the full Lambda handler. This example
+runs from the [Maven build root](../tests/lambda/maven/) and selects
+[`Messages.list`](../tests/lambda/maven/orders/src/main/java/example/Messages.java).
 
 ```hcl
 data "packager_bundle" "messages" {
   name              = "messages"
   working_directory = path.root
-  entrypoint        = "orders/src/main/java/example/Messages.java"
+  handler           = "orders/src/main/java/example/Messages.java >> example.Messages::list"
   target_runtime    = "java21"
+}
+
+resource "aws_lambda_function" "messages" {
+  function_name    = "messages"
+  role             = var.lambda_role_arn
+  runtime          = data.packager_bundle.messages.target_runtime
+  handler          = data.packager_bundle.messages.resolved_handler
+  filename         = data.packager_bundle.messages.artifact_path
+  source_code_hash = data.packager_bundle.messages.base64sha256
 }
 ```
 

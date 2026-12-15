@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking.** Rename the bundle input `entrypoint` to `handler`. Supply a
+  path for the runtime default or append `>>` and the full Lambda handler
+  name. Pass `resolved_handler` to `aws_lambda_function.handler`.
 - Add Python handlers with Linux wheels, Java with Maven and Gradle, standalone
   and project-based .NET handlers, Ruby with Bundler and Go with CGO disabled.
 - Use `include` to select helpers and assets relative to Python and Ruby handlers.
