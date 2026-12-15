@@ -1,0 +1,2 @@
+orjson==3.10.18
+toolz==1.0.0 ; sys_platform == "linux"

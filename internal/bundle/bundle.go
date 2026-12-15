@@ -17,6 +17,7 @@ var validArtifactName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
 
 // Request describes one Lambda artifact. Build resolves paths before calling a builder.
 type Request struct {
+	Include                           []string
 	Session                           *Session
 	Name, Entrypoint, TargetRuntime   string
 	WorkingDirectory, OutputDirectory string
@@ -36,13 +37,15 @@ type File struct {
 }
 
 type builder struct {
+	allowsIncludes      bool
 	targets, extensions []string
 	build               func(context.Context, Request) ([]File, error)
 }
 
 var builders = []builder{
-	{[]string{"nodejs22.x", "nodejs24.x", "nodejs26.x"}, []string{".js", ".ts", ".jsx", ".tsx", ".cjs", ".cts", ".mjs", ".mts"}, buildNode},
-	{[]string{"provided.al2023"}, []string{".rs"}, buildRust},
+	{false, []string{"nodejs22.x", "nodejs24.x", "nodejs26.x"}, []string{".js", ".ts", ".jsx", ".tsx", ".cjs", ".cts", ".mjs", ".mts"}, buildNode},
+	{false, []string{"provided.al2023"}, []string{".rs"}, buildRust},
+	{true, []string{"python3.11", "python3.12", "python3.13", "python3.14", "python3.15"}, []string{".py"}, buildPython},
 }
 
 func selectBuilder(target, extension string) (builder, error) {
@@ -91,6 +94,9 @@ func Build(ctx context.Context, r Request) (Result, error) {
 	b, err := selectBuilder(r.TargetRuntime, filepath.Ext(r.Entrypoint))
 	if err != nil {
 		return Result{}, err
+	}
+	if len(r.Include) > 0 && !b.allowsIncludes {
+		return Result{}, fmt.Errorf("include is unsupported for %s", r.TargetRuntime)
 	}
 	r.WorkingDirectory, err = filepath.Abs(r.WorkingDirectory)
 	if err != nil {

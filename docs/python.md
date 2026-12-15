@@ -1,0 +1,44 @@
+# Python Lambda bundles
+
+Use a Python source file as the entrypoint. Its filename becomes the module name at the ZIP root. Set the same runtime on the bundle and the Lambda resource.
+
+```hcl
+locals {
+  python_runtime = "python3.13"
+}
+
+data "packager_bundle" "orders" {
+  name              = "orders"
+  entrypoint        = "api/orders.py"
+  target_runtime    = local.python_runtime
+  working_directory = path.root
+  include           = ["lib/totals.py", "templates/invoice.json"]
+}
+
+resource "aws_lambda_function" "orders" {
+  function_name    = "orders"
+  role             = var.lambda_role_arn
+  runtime          = local.python_runtime
+  handler          = "orders.handler"
+  filename         = data.packager_bundle.orders.artifact_path
+  source_code_hash = data.packager_bundle.orders.base64sha256
+}
+```
+
+Packager copies only the handler, its declared dependencies and explicitly included files. Each `include` path is relative to the handler's directory and keeps that path in the ZIP. Use forward slashes. Directories, paths outside the handler directory and conflicting ZIP paths are rejected. To include several files, use Terraform's `fileset("${path.root}/api", "templates/**")`.
+
+## Declaring dependencies
+
+Standalone handlers need no build tools. For dependencies, install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Terraform runner. The tests use uv 0.13.15. Use one declaration per handler.
+
+- Put `requirements.txt` beside the handler. Pin dependencies for repeatable builds. Parent requirements files do not apply.
+- Use a `[project]` in the nearest applicable `pyproject.toml`, searching through `working_directory`. Run `uv lock` and commit `uv.lock`. A member can share its uv workspace lock. A file containing only tool settings is ignored.
+- Use [inline script metadata](https://docs.astral.sh/uv/guides/scripts/) and commit the lockfile from `uv lock --script api/orders.py`, named `orders.py.lock` beside the script.
+
+A conflict fails planning, even if two declarations list the same packages. Missing or stale uv locks fail without being rewritten. Local modules still need explicit includes. Development groups and the project itself are excluded from the exported requirements.
+
+## Build target
+
+Packager runs uv during the data source read. It can download packages and a matching Python interpreter for lock checks. It resolves dependencies for the requested Python minor version and Linux x86-64, including platform markers, and installs only wheels into a temporary directory. Packages that require a source build are unsupported. Use a compatible release with a published [Lambda-compatible wheel](https://docs.aws.amazon.com/lambda/latest/dg/python-package.html).
+
+The [deployment fixture](../tests/lambda/python) uses a native wheel, a Linux-only dependency and a local helper.

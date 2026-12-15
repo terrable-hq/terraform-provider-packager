@@ -23,6 +23,8 @@ runs. Point `entrypoint` at a Cargo binary source such as
 `./api/src/bin/mailbox-messages.rs`. Only plan trusted projects because
 Cargo can download dependencies and execute build scripts during planning.
 
+See [Python](python.md) for `python3.11` `python3.12` `python3.13` `python3.14` `python3.15` using uv for dependencies.
+
 ## Example usage
 
 ```terraform

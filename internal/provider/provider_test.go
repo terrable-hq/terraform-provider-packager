@@ -53,7 +53,7 @@ func TestBundleDataSourceSchemaContract(t *testing.T) {
 		}
 	}
 
-	optional := []string{"working_directory", "output_directory"}
+	optional := []string{"working_directory", "output_directory", "include"}
 	for _, name := range optional {
 		attribute, ok := response.Schema.Attributes[name]
 		if !ok {
