@@ -25,5 +25,21 @@
     "image": "public.ecr.aws/lambda/python:3.13@sha256:5ad20a42fac0bc04ec7d76ba8d60b9bc997c51d9fb852e35d0fd8697af906b0b",
     "files": {"messages.py": "0644", "lib/formatting.py": "0644", "ujson.cpython-313-x86_64-linux-gnu.so": "0644", "toolz/__init__.py": "0644"},
     "allow_extra_files": true
+  },
+  "MavenMessages": {
+    "entrypoint": "./maven/orders/src/main/java/example/Messages.java",
+    "runtime": "java21",
+    "handler": "example.Messages::list",
+    "language": "Java",
+    "image": "public.ecr.aws/lambda/java:21@sha256:3e8f7a897671a69d67dba3ce688ade813355112c8629b447dba7a03134bca19d",
+    "files": {"lib/orders-1.0.0.jar": "0644", "lib/example.shared-1.0.0.jar": "0644", "lib/org.apache.commons.commons-lang3-3.18.0.jar": "0644"}
+  },
+  "GradleMessages": {
+    "entrypoint": "./gradle/orders/src/main/java/example/Messages.java",
+    "runtime": "java21",
+    "handler": "example.Messages::list",
+    "language": "Java",
+    "image": "public.ecr.aws/lambda/java:21@sha256:3e8f7a897671a69d67dba3ce688ade813355112c8629b447dba7a03134bca19d",
+    "files": {"lib/orders.jar": "0644", "lib/shared.jar": "0644", "lib/commons-lang3-3.18.0.jar": "0644"}
   }
 }

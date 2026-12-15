@@ -70,6 +70,8 @@ preserve the ZIP at the same path between runners.
 
 See [Python builds](../python.md) for `python3.11` `python3.12` `python3.13` `python3.14` `python3.15`.
 
+See [Java builds](../java.md) for `java21` `java25`.
+
 ## Arguments
 
 - `include` (optional) is a set of explicit local files for Python. Use paths

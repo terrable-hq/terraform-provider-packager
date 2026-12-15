@@ -12,6 +12,7 @@ against that target. You choose the Lambda handler.
 | JavaScript or TypeScript, `nodejs22.x`, `nodejs24.x`, `nodejs26.x` | Embedded [esbuild](https://esbuild.github.io/) v0.28.2 | CommonJS `index.js` |
 | Rust `.rs`, `provided.al2023` | Cargo release build for Linux x86-64 | Executable `bootstrap` |
 | [Python](docs/python.md) `python3.11` `python3.12` `python3.13` `python3.14` `python3.15` | uv for dependencies | Handler, explicit includes and Linux wheels |
+| [Java](docs/java.md) `java21` `java25` | JDK matching the target plus Maven or Gradle | Application and runtime JARs in `lib/` |
 
 **Migration from 0.3.x.** Supply `target_runtime` on every bundle, including
 Rust. Update callers that construct ZIP paths to read `artifact_path`.
