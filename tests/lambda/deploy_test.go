@@ -90,7 +90,11 @@ provider_installation {
 		run(t, root, "terraform", "apply", "-auto-approve", "-input=false", "-no-color")
 		checkUploads(t, uploads, export, latest)
 	}
+	// Keep the AWS state returned by the local endpoint. Terraform still
+	// reads the data sources. Exit code 2 reveals a non-repeatable build.
+	run(t, root, "terraform", "plan", "-detailed-exitcode", "-no-color", "-input=false", "-refresh=false")
 }
+
 func checkUploads(t *testing.T, uploads, export string, planned map[string][]byte) {
 	for name, built := range planned {
 		t.Run(name, func(t *testing.T) {
