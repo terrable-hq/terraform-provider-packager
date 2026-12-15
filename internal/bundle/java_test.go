@@ -143,3 +143,17 @@ class Invoke {
 		t.Fatalf("unexpected handler response %q", got)
 	}
 }
+
+func TestMavenSelectorUsesModuleIdentity(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct{ group, want string }{
+		{"", "parent.group:orders-api"},
+		{"<groupId>custom.group</groupId>", "custom.group:orders-api"},
+	} {
+		writeSource(t, root, "services/orders/pom.xml", "<project><parent><groupId>parent.group</groupId><artifactId>parent</artifactId></parent>"+tc.group+"<artifactId>orders-api</artifactId></project>")
+		got, err := mavenSelector(root, filepath.Join("services", "orders"))
+		if err != nil || got != tc.want {
+			t.Fatalf("selector = %q, %v, want %q", got, err, tc.want)
+		}
+	}
+}

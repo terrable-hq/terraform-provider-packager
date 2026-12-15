@@ -155,12 +155,44 @@ func mavenRoot(module, boundary string) (string, error) {
 	return root, nil
 }
 
+// Windows may give the runner a short (8.3) temporary path that Maven
+// expands in the reactor. Select the module by its POM coordinates so the
+// match is independent of spelling and of the module directory name.
+func mavenSelector(root, module string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(root, module, "pom.xml"))
+	if err != nil {
+		return "", err
+	}
+	var pom struct {
+		Group       string `xml:"groupId"`
+		ParentGroup string `xml:"parent>groupId"`
+		Artifact    string `xml:"artifactId"`
+	}
+	if err := xml.Unmarshal(data, &pom); err != nil {
+		return "", err
+	}
+	group := strings.TrimSpace(pom.Group)
+	if group == "" {
+		group = strings.TrimSpace(pom.ParentGroup)
+	}
+	artifact := strings.TrimSpace(pom.Artifact)
+	if artifact == "" || strings.Contains(group+artifact, "${") {
+		// Maven must evaluate expressions in the effective model itself.
+		return filepath.ToSlash(module), nil
+	}
+	return group + ":" + artifact, nil
+}
+
 func buildMaven(ctx context.Context, root, module, version string) ([]File, error) {
 	args := []string{"--batch-mode", "--no-transfer-progress", "-Dmaven.test.skip=true", "-Dmaven.compiler.release=" + version,
 		"-Dproject.build.outputTimestamp=2000-01-01T00:00:00Z", "-DincludeScope=runtime",
 		"-Dmdep.prependGroupId=true"}
 	if module != "." {
-		args = append(args, "--projects", filepath.ToSlash(module), "--also-make")
+		selector, err := mavenSelector(root, module)
+		if err != nil {
+			return nil, fmt.Errorf("read Maven module %s: %w", module, err)
+		}
+		args = append(args, "--projects", selector, "--also-make")
 	}
 	args = append(args, "package", "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies")
 	if _, err := runTool(ctx, root, nil, "mvn", args...); err != nil {
