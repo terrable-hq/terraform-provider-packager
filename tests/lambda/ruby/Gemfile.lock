@@ -1,0 +1,16 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    mustache (1.1.1)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  mustache (= 1.1.1)
+
+CHECKSUMS
+  mustache (1.1.1) sha256=90891fdd50b53919ca334c8c1031eada1215e78d226d5795e523d6123a2717d0
+
+BUNDLED WITH
+  2.6.9

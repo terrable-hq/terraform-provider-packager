@@ -59,5 +59,15 @@
     "image": "public.ecr.aws/lambda/dotnet:10@sha256:cc3ec55116f45468ca64771985624f03a33e30777ea79d7219db956dfe21ac56",
     "files": {"Orders.dll": "0644", "Orders.deps.json": "0644", "Orders.runtimeconfig.json": "0644", "Shared.dll": "0644"},
     "allow_extra_files": true
+  },
+  "RubyMessages": {
+    "entrypoint": "./ruby/messages.rb",
+    "runtime": "ruby3.4",
+    "handler": "messages.handler",
+    "include": ["lib/formatting.rb"],
+    "language": "Ruby",
+    "image": "public.ecr.aws/lambda/ruby:3.4@sha256:7179c3b675217a062a72ab4f72cc6c77e0485d96fd14bc0e053a198bfc47102d",
+    "files": {"messages.rb": "0644", "lib/formatting.rb": "0644", "vendor/bundle/ruby/3.4.0/gems/mustache-1.1.1/lib/mustache.rb": "0644"},
+    "allow_extra_files": true
   }
 }

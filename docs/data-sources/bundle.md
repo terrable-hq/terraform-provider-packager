@@ -74,9 +74,11 @@ See [Java builds](../java.md) for `java21` `java25`.
 
 See [.NET builds](../dotnet.md) for `dotnet10`.
 
+See [Ruby builds](../ruby.md) for `ruby3.3` `ruby3.4` `ruby4.0`.
+
 ## Arguments
 
-- `include` (optional) is a set of explicit local files for Python. Use paths
+- `include` (optional) is a set of explicit local files for Python and Ruby. Use paths
   relative to the handler directory. They retain their paths in the ZIP.
 - `name` (required) sets the artifact filename without the `.zip` extension.
 - `target_runtime` (required) is the Lambda runtime identifier.

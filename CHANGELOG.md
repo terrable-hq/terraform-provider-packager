@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Ruby packaging for `ruby3.3` `ruby3.4` `ruby4.0` with Matching Ruby and Bundler for gems.
+
 - Add .NET packaging for `dotnet10` with .NET 10 SDK.
 
 - Add Java packaging for `java21` `java25` with JDK matching the target plus Maven or Gradle.
