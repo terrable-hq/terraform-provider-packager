@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -39,6 +40,9 @@ func (p nodeProject) install(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
+	if gitSource.Match(before) {
+		return fmt.Errorf("%s: Git dependency installs may run packaging scripts and are unsupported", p.lock)
+	}
 	env := []string{"npm_config_ignore_scripts=true", "YARN_ENABLE_SCRIPTS=false", "COREPACK_ENABLE_AUTO_PIN=0"}
 	var args []string
 	switch p.manager {
@@ -46,6 +50,11 @@ func (p nodeProject) install(ctx context.Context, dir string) error {
 		args = []string{"ci", "--ignore-scripts", "--no-audit", "--no-fund"}
 	case "pnpm":
 		args = []string{"install", "--frozen-lockfile", "--ignore-scripts"}
+		// Avoid junctions in the ephemeral install on Windows. esbuild can
+		// otherwise fail to follow pnpm links on hosted runner volumes.
+		if runtime.GOOS == "windows" {
+			args = append(args, "--config.node-linker=hoisted")
+		}
 	case "yarn":
 		version, err := runTool(ctx, dir, env, "yarn", "--version")
 		if err != nil {

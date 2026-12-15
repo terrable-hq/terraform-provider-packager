@@ -9,7 +9,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "api@workspace:packages/api"
   dependencies:
-    install-trap: "file:./trap"
+    install-trap: "workspace:*"
     is-odd: "npm:3.0.1"
   languageName: unknown
   linkType: soft
@@ -20,12 +20,11 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"install-trap@file:./trap::locator=api%40workspace%3Apackages%2Fapi":
-  version: 1.0.0
-  resolution: "install-trap@file:./trap#./trap::hash=3230a4&locator=api%40workspace%3Apackages%2Fapi"
-  checksum: 10c0/2079fc3980c15070a075d65c0ab9dd1cf2510da31e208bca9d3d8b5209a0e8ade8295077562d7efd6c241b0b21ca117ad6523a584a029808bbcf15ae5cbbb620
-  languageName: node
-  linkType: hard
+"install-trap@workspace:*, install-trap@workspace:packages/trap":
+  version: 0.0.0-use.local
+  resolution: "install-trap@workspace:packages/trap"
+  languageName: unknown
+  linkType: soft
 
 "is-number@npm:^6.0.0":
   version: 6.0.0

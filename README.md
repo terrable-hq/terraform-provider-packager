@@ -165,7 +165,8 @@ lockfile. Missing, conflicting or stale locks fail the build. Existing
 `node_modules` cannot satisfy a missing lock. The provider can share one
 install for handlers in an unchanged workspace during the same process.
 
-Lifecycle scripts stay disabled. Use portable dependencies that work without
+Lifecycle scripts stay disabled. Git dependencies that may run packaging hooks
+are unsupported. Use portable dependencies that work without
 `postinstall`. Package manager configuration and plugins can still execute
 code, so only plan trusted projects. Node built-ins stay external and
 TypeScript is transpiled without type checking. Native addons and additional

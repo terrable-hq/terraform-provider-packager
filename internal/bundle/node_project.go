@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -30,18 +31,22 @@ type nodeProject struct{ root, manager, lock string }
 
 func nodeWorkspace(dir string, m nodeManifest) ([]string, error) {
 	var list struct{ Packages []string }
-	data, err := os.ReadFile(filepath.Join(dir, "pnpm-workspace.yaml"))
-	if err == nil {
-		if err = yaml.Unmarshal(data, &list); err != nil {
+	var err error
+	if _, err := os.Stat(filepath.Join(dir, "pnpm-lock.yaml")); err == nil {
+		data, err := os.ReadFile(filepath.Join(dir, "pnpm-workspace.yaml"))
+		if err == nil {
+			if err = yaml.Unmarshal(data, &list); err != nil {
+				return nil, err
+			}
+			if list.Packages == nil {
+				return []string{"**"}, nil
+			}
+			return list.Packages, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		if list.Packages == nil {
-			return []string{"**"}, nil
-		}
-		return list.Packages, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return nil, nil
 	}
 	if len(m.Workspaces) == 0 {
 		return nil, nil
@@ -107,6 +112,10 @@ func discoverNode(r Request) (nodeProject, error) {
 	var member string
 	var project nodeProject
 	var required bool
+	boundary := r.WorkingDirectory
+	if rel, err := filepath.Rel(boundary, r.Entrypoint); err != nil || !filepath.IsLocal(rel) {
+		boundary = filepath.Dir(r.Entrypoint)
+	}
 	for dir := filepath.Dir(r.Entrypoint); ; dir = filepath.Dir(dir) {
 		var manifest nodeManifest
 		file := filepath.Join(dir, "package.json")
@@ -129,6 +138,9 @@ func discoverNode(r Request) (nodeProject, error) {
 			}
 		}
 		if owner {
+			if manifest.hasGitDependency() {
+				return project, fmt.Errorf("%s: Git dependency installs may run packaging scripts and are unsupported", file)
+			}
 			required = required || manifest.declaresDependencies()
 			project.root = dir
 			if manifest.Manager != "" {
@@ -154,7 +166,7 @@ func discoverNode(r Request) (nodeProject, error) {
 				break
 			}
 		}
-		if dir == r.WorkingDirectory || filepath.Dir(dir) == dir {
+		if dir == boundary || filepath.Dir(dir) == dir {
 			break
 		}
 	}
@@ -165,4 +177,20 @@ func discoverNode(r Request) (nodeProject, error) {
 		return project, fmt.Errorf("%s declares dependencies but has no applicable lockfile (package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml or yarn.lock)", member)
 	}
 	return project, nil
+}
+
+// Package managers can prepare git repositories by running a separate pack
+// command, independent of the outer install's lifecycle-script controls.
+var gitSource = regexp.MustCompile(`(?i)(\bgit[+:@]|ssh://|github:|gitlab:|bitbucket:|https?://[^\s"']+\.git\b|\.git#)`)
+var githubShorthand = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+(#.*)?$`)
+
+func (m nodeManifest) hasGitDependency() bool {
+	for _, deps := range []map[string]string{m.Dependencies, m.DevDependencies, m.OptionalDependencies, m.PeerDependencies} {
+		for _, spec := range deps {
+			if gitSource.MatchString(spec) || githubShorthand.MatchString(spec) {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -6,7 +6,7 @@
     "postinstall": "node -e \"require('node:fs').writeFileSync(process.env.PACKAGER_INSTALL_MARKER, 'workspace'); process.exit(1)\""
   },
   "dependencies": {
-    "install-trap": "file:./trap",
+    "install-trap": "workspace:*",
     "is-odd": "3.0.1"
   }
 }
