@@ -2,9 +2,10 @@ import io
 import json
 import stat
 import tempfile
+import threading
 import unittest
 import zipfile
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,6 +33,29 @@ class InvocationTests(unittest.TestCase):
             self.assertEqual(invoke.run(self.root, cases), 1)
         for name in cases:
             self.assertIn(f"{name}.zip", errors.getvalue())
+
+    def test_different_images_overlap_and_one_failure_still_runs_every_zip(self):
+        cases = {
+            "Maven": {"image": "java"},
+            "Gradle": {"image": "java"},
+            "Node": {"image": "node"},
+        }
+        started = threading.Barrier(2, timeout=5)
+
+        def check(archive, case):
+            if archive.stem in ("Maven", "Node"):
+                started.wait()
+            if archive.stem == "Maven":
+                raise ValueError("bad response")
+            return "ok"
+
+        errors, output = io.StringIO(), io.StringIO()
+        with patch("invoke.invoke", side_effect=check) as call, redirect_stderr(errors), redirect_stdout(output):
+            self.assertEqual(invoke.run(self.root, cases), 1)
+        self.assertCountEqual([args.args[0].stem for args in call.call_args_list], cases)
+        self.assertIn("Maven: bad response", errors.getvalue())
+        self.assertIn("Gradle (", output.getvalue())
+        self.assertIn("Node (", output.getvalue())
 
     def test_requires_original_executable_mode(self):
         self.write_zip({"bootstrap": 0o644})
