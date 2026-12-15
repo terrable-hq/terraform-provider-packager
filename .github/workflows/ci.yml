@@ -2,16 +2,12 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read
 
 concurrency:
-  # Supersede stale PR revisions. A later push must not cancel a VERSION bump.
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -158,9 +154,6 @@ jobs:
     name: Release snapshot
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    outputs:
-      version: ${{ steps.plan.outputs.version }}
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,72 +164,14 @@ jobs:
       - name: Check VERSION against the base commit and protected tags
         id: plan
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/release_version.py "$BASE_SHA" "$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/build-archives
         with:
-          go-version-file: go.mod
-          cache: false
+          version: ${{ steps.plan.outputs.version }}
 
-      - name: Install GoReleaser
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          version: v2.18.0
-          install-only: true
-
-      - name: Build unsigned release snapshot
-        if: steps.plan.outputs.version == ''
-        run: |
-          echo '**No release planned.** `VERSION` is unchanged from the base commit.' >> "$GITHUB_STEP_SUMMARY"
-          make release-snapshot
-
-      - name: Build and check the versioned archives without publishing credentials
+      - name: Check versioned archives
         if: steps.plan.outputs.version != ''
-        env:
-          VERSION: ${{ steps.plan.outputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf '**Planned release** `v%s`\n' "$VERSION" >> "$GITHUB_STEP_SUMMARY"
-          # GoReleaser uses a local tag. Only the publisher can create it remotely.
-          if ! git show-ref --verify --quiet "refs/tags/v$VERSION"; then
-            git tag "v$VERSION" "$GITHUB_SHA"
-          fi
-          test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$GITHUB_SHA"
-          make release-check
-          goreleaser release --clean --skip=publish,sign --config .goreleaser.yml
-          PACKAGER_RELEASE_SNAPSHOT=1 go test ./tests/release -count=1 -v
-          prefix="terraform-provider-packager_$VERSION"
-          mkdir "$RUNNER_TEMP/release-assets"
-          cp dist/"${prefix}"_*.zip "dist/${prefix}_SHA256SUMS" "$RUNNER_TEMP/release-assets/"
-          cp terraform-registry-manifest.json "$RUNNER_TEMP/release-assets/${prefix}_manifest.json"
-
-      - name: Save verified archives for this main commit
-        id: upload
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.plan.outputs.version != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/release-assets/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
-  release:
-    needs: [checks, lambda-invoke, release-snapshot]
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      github.repository == 'terrable-hq/terraform-provider-packager' &&
-      needs.release-snapshot.outputs.version != ''
-    uses: ./.github/workflows/release.yml
-    with:
-      version: ${{ needs.release-snapshot.outputs.version }}
-      artifact_id: ${{ needs.release-snapshot.outputs.artifact_id }}
-    # GitHub requires explicit forwarding even for environment-only secrets.
-    secrets:
-      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-      PASSPHRASE: ${{ secrets.PASSPHRASE }}
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: PACKAGER_RELEASE_SNAPSHOT=1 go test ./tests/release -count=1 -v

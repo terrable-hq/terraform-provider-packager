@@ -58,15 +58,60 @@ def make_assets(root):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_publish_environment_secrets_are_passed_by_name(self):
-        caller = (WORKFLOWS / "ci.yml").read_text().split("\n  release:\n", 1)[1]
-        workflow = (WORKFLOWS / "release.yml").read_text()
-        contract, jobs = workflow.split("\njobs:\n", 1)
-        self.assertIn("    environment: publish\n", jobs)
+    def setUp(self):
+        self.ci = (WORKFLOWS / "ci.yml").read_text()
+        self.release = (WORKFLOWS / "release.yml").read_text()
+        self.archives = (WORKFLOWS.parent / "actions/build-archives/action.yml").read_text()
+        self.build, rest = self.release.split("\n  publish:\n", 1)
+        self.publish, self.verify = rest.split("\n  verify:\n", 1)
+
+    def test_full_ci_only_runs_on_pull_requests(self):
+        self.assertIn("\n  pull_request:\n", self.ci)
+        self.assertNotIn("\n  push:", self.ci)
+        for job in ("checks", "lambda-package", "lambda-invoke", "release-snapshot"):
+            self.assertIn(f"\n  {job}:\n", self.ci)
+        self.assertNotIn("release.yml", self.ci)
+        self.assertIn("\n  push:\n    branches: [main]", self.release)
+        self.assertNotIn("\n  pull_request", self.release)
+        jobs = self.release.split("\njobs:\n", 1)[1]
+        self.assertCountEqual(re.findall(r"^  ([\w-]+):$", jobs, re.M), ["build", "publish", "verify"])
+        self.assertNotIn("ci.yml", self.release)
+
+    def test_release_planning_is_limited_to_main_and_explicit_manual_recovery(self):
+        self.assertIn("\n  workflow_dispatch:", self.release)
+        self.assertIn("github.ref == 'refs/heads/main'", self.build)
+        self.assertIn(f"github.repository == '{REPO}'", self.build)
+        self.assertIn('if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]', self.build)
+        self.assertIn("scripts/release_version.py --manual", self.build)
+        self.assertIn("BASE_SHA: ${{ github.event.before }}", self.build)
+        self.assertIn('scripts/release_version.py "$BASE_SHA"', self.build)
+
+    def test_only_a_planned_release_builds_and_publishes(self):
+        for step in ("uses: ./.github/actions/build-archives", "name: Collect release assets", "id: upload"):
+            self.assertIn(f"{step}\n        if: steps.plan.outputs.version != ''", self.build)
+        self.assertIn("    needs: build\n    if: needs.build.outputs.version != ''", self.publish)
+        self.assertIn("artifact_id: ${{ steps.upload.outputs.artifact-id }}", self.build)
+        self.assertIn("artifact-ids: ${{ needs.build.outputs.artifact_id }}", self.publish)
+        self.assertIn("    needs: [build, publish]", self.verify)
+
+    def test_shared_archive_build_is_unsigned_and_leaves_tests_to_prs(self):
+        self.assertIn("uses: ./.github/actions/build-archives", self.ci)
+        self.assertIn("go test ./tests/release", self.ci)
+        snapshot, versioned = self.archives.split("if: inputs.version != ''", 1)
+        self.assertIn("if: inputs.version == ''", snapshot)
+        self.assertIn("make release-snapshot", snapshot)
+        self.assertIn("--skip=publish,sign", versioned)
+        self.assertNotRegex(self.release + versioned, r"make (ci|test|release-snapshot)|go test")
+
+    def test_only_publish_reads_the_environment_secrets(self):
+        self.assertIn("    environment: publish\n", self.publish)
+        self.assertNotIn("actions/checkout", self.publish)
+        for job in (self.ci, self.archives, self.build, self.verify):
+            self.assertNotIn("secrets.", job)
+            self.assertNotIn("environment: publish", job)
         for name in ("GPG_PRIVATE_KEY", "PASSPHRASE", "RELEASE_APP_PRIVATE_KEY"):
             with self.subTest(secret=name):
-                self.assertIn(f"      {name}: ${{{{ secrets.{name} }}}}", caller)
-                self.assertIn(f"      {name}:\n        required: true", contract)
+                self.assertIn(f"${{{{ secrets.{name} }}}}", self.publish)
 
 
 class AssetTests(unittest.TestCase):

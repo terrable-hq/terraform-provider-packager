@@ -1,0 +1,43 @@
+name: Build provider archives
+description: Build unsigned provider ZIPs from the checked-out commit on a read-only runner.
+inputs:
+  version:
+    description: Stable version without v, or an empty string for a PR snapshot.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    - name: Install GoReleaser
+      uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+      with:
+        version: v2.18.0
+        install-only: true
+
+    - name: Build unsigned release snapshot
+      if: inputs.version == ''
+      shell: bash
+      run: |
+        echo '**No release planned.** `VERSION` is unchanged from the base commit.' >> "$GITHUB_STEP_SUMMARY"
+        make release-snapshot
+
+    - name: Build unsigned versioned archives
+      if: inputs.version != ''
+      env:
+        VERSION: ${{ inputs.version }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf '**Planned release** `v%s`\n' "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+        # GoReleaser uses a local tag. Only the publisher can create it remotely.
+        if ! git show-ref --verify --quiet "refs/tags/v$VERSION"; then
+          git tag "v$VERSION" "$GITHUB_SHA"
+        fi
+        test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$GITHUB_SHA"
+        make release-check
+        goreleaser release --clean --skip=publish,sign --config .goreleaser.yml

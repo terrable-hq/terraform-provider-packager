@@ -296,9 +296,12 @@ project.
 
 ## Releases
 
-To release, increase [VERSION](VERSION) in a pull request. After merging it
-into `main`, wait for CI to pass and approve the **publish** deployment.
-GitHub Actions tags that commit, publishes the signed provider packages
-and checks installation from the Terraform Registry.
-Merges that leave `VERSION` unchanged run CI only.
+Increase [VERSION](VERSION) in a pull request. The full test suite runs
+on the PR. After merging, open the [Release run](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/release.yml)
+for that commit on `main`. Once the packages are built, approve the **publish**
+deployment. GitHub Actions tags the commit, publishes the signed provider
+packages and checks installation from the Terraform Registry.
+An ordinary push with no `VERSION` change stops after the version check.
+To publish an untagged version already on `main`, use **Run workflow** on
+the Release page and select `main`.
 See [RELEASING.md](RELEASING.md) for setup, checks and recovery.
