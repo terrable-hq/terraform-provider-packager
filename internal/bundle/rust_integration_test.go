@@ -39,7 +39,7 @@ edition = "2021"
 `)
 	writeSource(t, root, "other/src/bin/inbox.rs", `compile_error!("wrong package");`)
 
-	request := Request{
+	request := Request{TargetRuntime: "provided.al2023",
 		Name: "MailboxMessages", Entrypoint: "handlers/messages.rs",
 		WorkingDirectory: root, OutputDirectory: "custom output",
 	}
@@ -47,7 +47,7 @@ edition = "2021"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.ArtifactPath != filepath.Join(root, "custom output", "MailboxMessages.zip") {
+	if first.ArtifactPath != filepath.Join(root, "custom output", digest(t, first), "MailboxMessages.zip") {
 		t.Fatalf("unexpected artifact path %q", first.ArtifactPath)
 	}
 	if _, err := os.Stat(filepath.Join(root, "target")); !os.IsNotExist(err) {
@@ -124,7 +124,7 @@ compile_error!("missing workspace release profile");
 compile_error!("wrong deployment target");
 fn main() { println!("{}", env!("PACKAGER_TEST_MESSAGE")); }
 `)
-	request := Request{
+	request := Request{TargetRuntime: "provided.al2023",
 		Name: "messages", Entrypoint: "backend/api/src/bin/messages.rs", WorkingDirectory: root,
 	}
 	if _, err := Build(t.Context(), request); err != nil {

@@ -14,7 +14,7 @@ func TestRustBuildRequiresCargo(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "api/src/bin/mailbox-messages.rs", "fn main() {}")
 	writeSource(t, root, ".terrable/build/hello.zip", "previous artifact")
-	_, err := Build(t.Context(), Request{
+	_, err := Build(t.Context(), Request{TargetRuntime: "provided.al2023",
 		Name: "hello", Entrypoint: "./api/src/bin/mailbox-messages.rs", WorkingDirectory: root,
 	})
 	if err == nil || !strings.Contains(err.Error(), "cargo") {
@@ -31,7 +31,7 @@ func TestRustBuildHonoursCancellation(t *testing.T) {
 	writeSource(t, root, "src/main.rs", "fn main() {}")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := Build(ctx, Request{
+	_, err := Build(ctx, Request{TargetRuntime: "provided.al2023",
 		Name: "cancelled", Entrypoint: "src/main.rs", WorkingDirectory: root,
 	})
 	if !errors.Is(err, context.Canceled) {

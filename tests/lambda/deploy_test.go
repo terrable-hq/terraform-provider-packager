@@ -62,7 +62,36 @@ provider_installation {
 	run(t, root, "terraform", "plan", "-input=false", "-no-color", "-out=deploy.plan")
 	planned := plannedBundles(t, handlers, run(t, root, "terraform", "show", "-json", "deploy.plan"))
 
+	// The optional regression run intentionally makes another plan before
+	// applying the first. The ordinary host matrix still needs just one apply.
+	var latest map[string][]byte
+	if os.Getenv("PACKAGER_TEST_OVERLAP") == "1" {
+		helper := filepath.Join(root, "node", "message.js")
+		file, err := os.OpenFile(helper, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = file.WriteString("\nconsole.log('second build');\n")
+		file.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, root, "terraform", "plan", "-input=false", "-no-color", "-out=second.plan")
+		latest = plannedBundles(t, handlers, run(t, root, "terraform", "show", "-json", "second.plan"))
+		if bytes.Equal(planned["NodeMessages"], latest["NodeMessages"]) {
+			t.Fatal("imported file edit did not reach the package")
+		}
+	}
 	run(t, root, "terraform", "apply", "-input=false", "-no-color", "deploy.plan")
+	checkUploads(t, uploads, export, planned)
+	if latest != nil {
+		// A fresh state exercises CreateFunction again on the same source tree.
+		run(t, root, "terraform", "workspace", "new", "latest")
+		run(t, root, "terraform", "apply", "-auto-approve", "-input=false", "-no-color")
+		checkUploads(t, uploads, export, latest)
+	}
+}
+func checkUploads(t *testing.T, uploads, export string, planned map[string][]byte) {
 	for name, built := range planned {
 		t.Run(name, func(t *testing.T) {
 			sent, err := os.ReadFile(filepath.Join(uploads, name+".zip"))

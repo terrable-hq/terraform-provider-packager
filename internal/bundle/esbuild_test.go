@@ -56,7 +56,7 @@ export const handler = (): string => basename(message + suffix);
 	writeSource(t, root, "src/message.ts", `export const message: string = "Hello embedded";`)
 	writeSource(t, root, "node_modules/fixture-dependency/package.json", `{"name":"fixture-dependency","main":"index.js"}`)
 	writeSource(t, root, "node_modules/fixture-dependency/index.js", `exports.suffix = " dependency bundled";`)
-	request := Request{Name: "handler", Entrypoint: "src/handler.ts", WorkingDirectory: root}
+	request := Request{TargetRuntime: "nodejs24.x", Name: "handler", Entrypoint: "src/handler.ts", WorkingDirectory: root}
 	first, err := Build(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ export const handler = (): string => basename(message + suffix);
 	if first.Base64SHA256 != second.Base64SHA256 {
 		t.Fatal("real bundler produced a different ZIP hash on a repeated build")
 	}
-	entries, err := os.ReadDir(filepath.Join(root, ".terrable", "build"))
+	entries, err := os.ReadDir(filepath.Dir(first.ArtifactPath))
 	if err != nil || len(entries) != 1 || entries[0].Name() != "handler.zip" {
 		t.Fatalf("unexpected generated artifacts: %v, %v", entries, err)
 	}
@@ -101,7 +101,7 @@ func TestEmbeddedBuildReportsErrorsAndPreservesArtifact(t *testing.T) {
 			writeSource(t, root, "src/handler.ts", test.source)
 			writeSource(t, root, "src/style.css", "body { color: red }")
 			writeSource(t, root, ".terrable/build/handler.zip", "previous artifact")
-			_, err := Build(context.Background(), Request{
+			_, err := Build(context.Background(), Request{TargetRuntime: "nodejs24.x",
 				Name: "handler", Entrypoint: "src/handler.ts", WorkingDirectory: root,
 			})
 			if err == nil || !strings.Contains(err.Error(), test.diagnostic) {
@@ -127,7 +127,7 @@ func TestEmbeddedBuildHonoursCancellation(t *testing.T) {
 	writeSource(t, root, "handler.ts", `export const handler = () => "ok";`)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := Build(ctx, Request{Name: "handler", Entrypoint: "handler.ts", WorkingDirectory: root})
+	_, err := Build(ctx, Request{TargetRuntime: "nodejs24.x", Name: "handler", Entrypoint: "handler.ts", WorkingDirectory: root})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context cancellation", err)
 	}

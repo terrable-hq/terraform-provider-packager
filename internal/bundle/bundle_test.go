@@ -3,12 +3,11 @@ package bundle
 import (
 	"archive/zip"
 	"context"
-	"errors"
-	"io"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
-	"testing/iotest"
 )
 
 func TestBuildUsesTerrableBuildDirectoryByDefault(t *testing.T) {
@@ -21,7 +20,7 @@ func TestBuildUsesTerrableBuildDirectoryByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := Build(context.Background(), Request{
+	result, err := Build(context.Background(), Request{TargetRuntime: "nodejs24.x",
 		Name:             "hello",
 		Entrypoint:       "src/handler.ts",
 		WorkingDirectory: workingDirectory,
@@ -30,7 +29,7 @@ func TestBuildUsesTerrableBuildDirectoryByDefault(t *testing.T) {
 		t.Fatalf("Build returned an error: %v", err)
 	}
 
-	expectedArtifact := filepath.Join(workingDirectory, ".terrable", "build", "hello.zip")
+	expectedArtifact := filepath.Join(workingDirectory, ".terrable", "build", digest(t, result), "hello.zip")
 	if result.ArtifactPath != expectedArtifact {
 		t.Fatalf("artifact path = %q, want %q", result.ArtifactPath, expectedArtifact)
 	}
@@ -55,7 +54,7 @@ func TestBuildUsesConfiguredOutputDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := Build(context.Background(), Request{
+	result, err := Build(context.Background(), Request{TargetRuntime: "nodejs24.x",
 		Name:             "custom",
 		Entrypoint:       "handler.ts",
 		WorkingDirectory: workingDirectory,
@@ -65,7 +64,7 @@ func TestBuildUsesConfiguredOutputDirectory(t *testing.T) {
 		t.Fatalf("Build returned an error: %v", err)
 	}
 
-	expectedArtifact := filepath.Join(workingDirectory, "artifacts", "lambda", "custom.zip")
+	expectedArtifact := filepath.Join(workingDirectory, "artifacts", "lambda", digest(t, result), "custom.zip")
 	if result.ArtifactPath != expectedArtifact {
 		t.Fatalf("artifact path = %q, want %q", result.ArtifactPath, expectedArtifact)
 	}
@@ -78,7 +77,7 @@ func TestBuildProducesDeterministicArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request := Request{
+	request := Request{TargetRuntime: "nodejs24.x",
 		Name:             "deterministic",
 		Entrypoint:       entrypoint,
 		WorkingDirectory: workingDirectory,
@@ -110,7 +109,7 @@ func TestBuildProducesDeterministicArchive(t *testing.T) {
 }
 
 func TestBuildRejectsInvalidArtifactName(t *testing.T) {
-	_, err := Build(context.Background(), Request{
+	_, err := Build(context.Background(), Request{TargetRuntime: "nodejs24.x",
 		Name:       "../outside",
 		Entrypoint: "handler.ts",
 	})
@@ -119,21 +118,55 @@ func TestBuildRejectsInvalidArtifactName(t *testing.T) {
 	}
 }
 
-func TestArchiveReadFailurePreservesPreviousArtifact(t *testing.T) {
-	dir := t.TempDir()
-	writeSource(t, dir, "handler.zip", "previous artifact")
-	path := filepath.Join(dir, "handler.zip")
-	failure := errors.New("binary read failed")
-	_, err := writeDeterministicArchive(t.Context(), payload{
-		name: "bootstrap", mode: 0o755, content: io.NopCloser(iotest.ErrReader(failure)),
-	}, path)
-	if !errors.Is(err, failure) {
-		t.Fatalf("expected binary read error, got %v", err)
+func digest(t *testing.T, r Result) string {
+	t.Helper()
+	data, err := os.ReadFile(r.ArtifactPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if contents, err := os.ReadFile(path); err != nil || string(contents) != "previous artifact" {
-		t.Fatalf("previous artifact changed: %q, %v", contents, err)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func TestArchiveContract(t *testing.T) {
+	root := t.TempDir()
+	a := File{Path: "a", Data: []byte("first"), Mode: 0644}
+	b := File{Path: "lib/b", Data: []byte("second"), Mode: 0755}
+	first, err := writeArchive(t.Context(), root, "fixture", []File{b, a})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
-		t.Fatalf("unexpected files after failed write: %v, %v", entries, err)
+	again, err := writeArchive(t.Context(), root, "fixture", []File{a, b})
+	if err != nil || first != again {
+		t.Fatalf("order changed archive: %v %v %v", first, again, err)
+	}
+	z, err := zip.OpenReader(first.ArtifactPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	if len(z.File) != 2 || z.File[0].Name != "a" || z.File[1].Name != "lib/b" || z.File[1].Mode() != 0755 {
+		t.Fatal("incorrect order, paths or permissions")
+	}
+	for _, name := range []string{"a", "a/b", "../escape", "/root", "x\\y", "C:/data", "."} {
+		if _, err := writeArchive(t.Context(), root, "fixture", []File{a, {Path: name, Mode: 0644}}); err == nil {
+			t.Errorf("accepted %q", name)
+		}
+	}
+}
+
+func TestSupportedPairs(t *testing.T) {
+	for _, b := range builders {
+		for _, runtime := range b.targets {
+			for _, ext := range b.extensions {
+				if _, err := selectBuilder(runtime, ext); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+	}
+	for _, pair := range [][2]string{{"", ".js"}, {"provided.al2023", ".js"}, {"nodejs24.x", ".rs"}, {"nodejs24.x", ".unknown"}, {"nodejs99.x", ".ts"}} {
+		if _, err := selectBuilder(pair[0], pair[1]); err == nil {
+			t.Error("unexpected match", pair)
+		}
 	}
 }

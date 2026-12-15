@@ -1,154 +1,118 @@
 package bundle
 
 import (
-	"archive/zip"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
-	"time"
+	"slices"
+	"strings"
 )
 
 const defaultOutputDirectory = ".terrable/build"
 
-var validArtifactName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var validArtifactName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
 
-// Request describes one Lambda artifact build.
+// Request describes one Lambda artifact. Build resolves paths before calling a builder.
 type Request struct {
-	Name             string
-	Entrypoint       string
-	WorkingDirectory string
-	OutputDirectory  string
+	Name, Entrypoint, TargetRuntime   string
+	WorkingDirectory, OutputDirectory string
 }
 
-// payload describes the single file at the root of the ZIP.
-type payload struct {
-	content io.ReadCloser
-	name    string
-	mode    os.FileMode
-}
-
-// Result contains the deployable artifact and the hash expected by
-// aws_lambda_function.source_code_hash.
 type Result struct {
 	ArtifactPath string
 	Base64SHA256 string
 	Size         int64
 }
 
-// Build bundles one entrypoint and writes a deterministic ZIP artifact.
-func Build(ctx context.Context, request Request) (Result, error) {
+// File is a regular file at a slash-separated path relative to the ZIP root.
+type File struct {
+	Path string
+	Data []byte
+	Mode os.FileMode
+}
+
+type builder struct {
+	targets, extensions []string
+	build               func(context.Context, Request) ([]File, error)
+}
+
+var builders = []builder{
+	{[]string{"nodejs22.x", "nodejs24.x", "nodejs26.x"}, []string{".js", ".ts", ".jsx", ".tsx", ".cjs", ".cts", ".mjs", ".mts"}, buildNode},
+	{[]string{"provided.al2023"}, []string{".rs"}, buildRust},
+}
+
+func selectBuilder(target, extension string) (builder, error) {
+	var selected builder
+	if target == "" {
+		return builder{}, errors.New("target_runtime is required")
+	}
+	for _, b := range builders {
+		if !slices.Contains(b.targets, target) || !slices.Contains(b.extensions, extension) {
+			continue
+		}
+		if selected.build != nil {
+			return builder{}, fmt.Errorf("ambiguous builders for %s and %s", target, extension)
+		}
+		selected = b
+	}
+	if selected.build == nil {
+		return builder{}, fmt.Errorf("unsupported target_runtime %q for entrypoint extension %q", target, extension)
+	}
+	return selected, nil
+}
+
+// The caller already matched a supported runtime. This is the language version,
+// not a version inferred from project metadata or the host.
+func runtimeVersion(target string) string {
+	return strings.TrimSuffix(strings.TrimLeft(target, "abcdefghijklmnopqrstuvwxyz"), ".x")
+}
+
+func resolve(dir, name string) string {
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name)
+	}
+	return filepath.Join(dir, name)
+}
+
+func Build(ctx context.Context, r Request) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	if !validArtifactName.MatchString(request.Name) {
-		return Result{}, fmt.Errorf("artifact name %q must contain only letters, numbers, dots, underscores, or hyphens", request.Name)
+	if !validArtifactName.MatchString(r.Name) {
+		return Result{}, fmt.Errorf("invalid artifact name %q", r.Name)
 	}
-	if request.Entrypoint == "" {
+	if r.Entrypoint == "" {
 		return Result{}, errors.New("entrypoint is required")
 	}
-
-	workingDirectory := request.WorkingDirectory
-	if workingDirectory == "" {
-		workingDirectory = "."
+	b, err := selectBuilder(r.TargetRuntime, filepath.Ext(r.Entrypoint))
+	if err != nil {
+		return Result{}, err
 	}
-	workingDirectory, err := filepath.Abs(workingDirectory)
+	r.WorkingDirectory, err = filepath.Abs(r.WorkingDirectory)
 	if err != nil {
 		return Result{}, fmt.Errorf("resolve working directory: %w", err)
 	}
-
-	entrypoint := request.Entrypoint
-	if !filepath.IsAbs(entrypoint) {
-		entrypoint = filepath.Join(workingDirectory, entrypoint)
-	}
-	entrypoint, err = filepath.Abs(entrypoint)
+	r.Entrypoint = resolve(r.WorkingDirectory, r.Entrypoint)
+	info, err := os.Stat(r.Entrypoint)
 	if err != nil {
-		return Result{}, fmt.Errorf("resolve entrypoint: %w", err)
+		return Result{}, fmt.Errorf("inspect entrypoint: %w", err)
 	}
-	entrypointInfo, err := os.Stat(entrypoint)
-	if err != nil {
-		return Result{}, fmt.Errorf("inspect entrypoint %q: %w", entrypoint, err)
+	if !info.Mode().IsRegular() {
+		return Result{}, fmt.Errorf("entrypoint %q is not a regular file", r.Entrypoint)
 	}
-	if !entrypointInfo.Mode().IsRegular() {
-		return Result{}, fmt.Errorf("entrypoint %q is not a regular file", entrypoint)
+	if r.OutputDirectory == "" {
+		r.OutputDirectory = defaultOutputDirectory
 	}
-
-	outputDirectory := request.OutputDirectory
-	if outputDirectory == "" {
-		outputDirectory = defaultOutputDirectory
-	}
-	if !filepath.IsAbs(outputDirectory) {
-		outputDirectory = filepath.Join(workingDirectory, outputDirectory)
-	}
-	outputDirectory, err = filepath.Abs(outputDirectory)
-	if err != nil {
-		return Result{}, fmt.Errorf("resolve output directory: %w", err)
-	}
-	if err := os.MkdirAll(outputDirectory, 0o755); err != nil {
-		return Result{}, fmt.Errorf("create output directory %q: %w", outputDirectory, err)
-	}
-
-	var file payload
-	if filepath.Ext(entrypoint) == ".rs" {
-		file, err = buildRust(ctx, entrypoint, outputDirectory)
-	} else {
-		file, err = buildNode(ctx, entrypoint, workingDirectory, outputDirectory)
-	}
-	if err != nil {
-		return Result{}, fmt.Errorf("bundle %q: %w", entrypoint, err)
-	}
-	defer file.content.Close()
-
-	artifactPath := filepath.Join(outputDirectory, request.Name+".zip")
-	return writeDeterministicArchive(ctx, file, artifactPath)
-}
-
-func writeDeterministicArchive(ctx context.Context, file payload, artifactPath string) (Result, error) {
-	temporaryArtifact, err := os.CreateTemp(filepath.Dir(artifactPath), ".packager-artifact-*.zip")
-	if err != nil {
-		return Result{}, fmt.Errorf("create temporary artifact: %w", err)
-	}
-	temporaryPath := temporaryArtifact.Name()
-	defer os.Remove(temporaryPath)
-	defer temporaryArtifact.Close()
-
-	// Compute the deployment hash while compressing, before publishing the ZIP.
-	hash := sha256.New()
-	archiveWriter := zip.NewWriter(io.MultiWriter(temporaryArtifact, hash))
-	header := &zip.FileHeader{Name: file.name, Method: zip.Deflate}
-	header.SetMode(file.mode)
-	header.Modified = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
-	entryWriter, err := archiveWriter.CreateHeader(header)
-	if err != nil {
-		return Result{}, fmt.Errorf("create archive entry: %w", err)
-	}
-	if _, err := io.Copy(entryWriter, file.content); err != nil {
-		return Result{}, fmt.Errorf("write archive entry: %w", err)
-	}
-	if err := archiveWriter.Close(); err != nil {
-		return Result{}, fmt.Errorf("finish archive: %w", err)
-	}
-	info, err := temporaryArtifact.Stat()
-	if err != nil {
-		return Result{}, fmt.Errorf("inspect artifact: %w", err)
-	}
-	if err := temporaryArtifact.Close(); err != nil {
-		return Result{}, fmt.Errorf("close artifact: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
+	r.OutputDirectory = resolve(r.WorkingDirectory, r.OutputDirectory)
+	if err := os.MkdirAll(r.OutputDirectory, 0755); err != nil {
 		return Result{}, err
 	}
-	if err := os.Rename(temporaryPath, artifactPath); err != nil {
-		return Result{}, fmt.Errorf("replace artifact %q: %w", artifactPath, err)
+	files, err := b.build(ctx, r)
+	if err != nil {
+		return Result{}, fmt.Errorf("bundle %q for %s: %w", r.Entrypoint, r.TargetRuntime, err)
 	}
-	return Result{
-		ArtifactPath: artifactPath,
-		Base64SHA256: base64.StdEncoding.EncodeToString(hash.Sum(nil)),
-		Size:         info.Size(),
-	}, nil
+	return writeArchive(ctx, r.OutputDirectory, r.Name, files)
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking.** Supply `target_runtime` on all bundles. Node.js uses the
+  selected Lambda target. The provider no longer derives a minimum version
+  from `engines.node`. Rust requires `provided.al2023`.
+- **Breaking.** Use the returned `artifact_path`. The ZIP now lives under a
+  SHA-256 directory so a subsequent plan cannot overwrite a saved package.
+  Preserve that path between plan and apply.
+
 ## 0.3.1
 
 The `v0.3.0` tag was reserved without a published release. This release

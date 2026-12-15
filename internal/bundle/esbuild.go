@@ -1,11 +1,9 @@
 package bundle
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"path/filepath"
 	"strings"
 
@@ -13,11 +11,9 @@ import (
 )
 
 // buildNode uses embedded esbuild and never invokes Node.js, npm or plugins.
-func buildNode(ctx context.Context, entrypoint, workingDirectory, outputDirectory string) (payload, error) {
-	engines, err := nodeEngines(entrypoint)
-	if err != nil {
-		return payload{}, err
-	}
+func buildNode(ctx context.Context, r Request) ([]File, error) {
+	entrypoint, workingDirectory, outputDirectory := r.Entrypoint, r.WorkingDirectory, r.OutputDirectory
+	engines := []api.Engine{{Name: api.EngineNode, Version: runtimeVersion(r.TargetRuntime)}}
 	outputFile := filepath.Join(outputDirectory, "index.js")
 	build, buildErr := api.Context(api.BuildOptions{
 		AbsWorkingDir: workingDirectory,
@@ -33,7 +29,7 @@ func buildNode(ctx context.Context, entrypoint, workingDirectory, outputDirector
 		Write: false,
 	})
 	if buildErr != nil {
-		return payload{}, formatBuildErrors(buildErr.Errors)
+		return nil, formatBuildErrors(buildErr.Errors)
 	}
 	defer build.Dispose()
 	cancelled := make(chan struct{})
@@ -50,19 +46,15 @@ func buildNode(ctx context.Context, entrypoint, workingDirectory, outputDirector
 
 	result := build.Rebuild()
 	if err := ctx.Err(); err != nil {
-		return payload{}, err
+		return nil, err
 	}
 	if len(result.Errors) > 0 {
-		return payload{}, formatBuildErrors(result.Errors)
+		return nil, formatBuildErrors(result.Errors)
 	}
 	if len(result.OutputFiles) != 1 || filepath.Clean(result.OutputFiles[0].Path) != filepath.Clean(outputFile) {
-		return payload{}, errors.New("esbuild must produce a single JavaScript bundle; CSS and additional assets are not supported")
+		return nil, errors.New("esbuild must produce a single JavaScript bundle; CSS and additional assets are not supported")
 	}
-	return payload{
-		content: io.NopCloser(bytes.NewReader(result.OutputFiles[0].Contents)),
-		name:    "index.js",
-		mode:    0o644,
-	}, nil
+	return []File{{Path: "index.js", Mode: 0644, Data: result.OutputFiles[0].Contents}}, nil
 }
 
 func formatBuildErrors(messages []api.Message) error {

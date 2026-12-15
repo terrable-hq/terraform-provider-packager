@@ -26,7 +26,7 @@ func TestEmbeddedBundleExecutesInNode(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 
-	result, err := Build(context.Background(), Request{
+	result, err := Build(context.Background(), Request{TargetRuntime: "nodejs24.x",
 		Name:             "typescript-handler",
 		Entrypoint:       "tests/fixtures/basic/src/handler.ts",
 		WorkingDirectory: repositoryRoot,
