@@ -14,6 +14,7 @@ against that target. You choose the Lambda handler.
 | [Python](docs/python.md) `python3.11` `python3.12` `python3.13` `python3.14` `python3.15` | uv for dependencies | Handler, explicit includes and Linux wheels |
 | [Java](docs/java.md) `java21` `java25` | JDK matching the target plus Maven or Gradle | Application and runtime JARs in `lib/` |
 | [.NET](docs/dotnet.md) `dotnet10` | .NET 10 SDK | Framework-dependent Linux x64 publish output |
+| [Ruby](docs/ruby.md) `ruby3.3` `ruby3.4` `ruby4.0` | Matching Ruby and Bundler for gems | Handler, explicit includes and pure gems in `vendor/bundle/` |
 
 **Migration from 0.3.x.** Supply `target_runtime` on every bundle, including
 Rust. Update callers that construct ZIP paths to read `artifact_path`.

@@ -29,6 +29,8 @@ See [Java](java.md) for `java21` `java25` using JDK matching the target plus Mav
 
 See [.NET](dotnet.md) for `dotnet10` using .NET 10 SDK.
 
+See [Ruby](ruby.md) for `ruby3.3` `ruby3.4` `ruby4.0` using Matching Ruby and Bundler for gems.
+
 ## Example usage
 
 ```terraform
