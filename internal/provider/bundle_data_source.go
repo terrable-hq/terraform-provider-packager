@@ -15,6 +15,7 @@ var _ datasource.DataSource = (*bundleDataSource)(nil)
 type bundleDataSource struct{ session *bundle.Session }
 
 type bundleDataSourceModel struct {
+	Include          types.Set    `tfsdk:"include"`
 	TargetRuntime    types.String `tfsdk:"target_runtime"`
 	Name             types.String `tfsdk:"name"`
 	Entrypoint       types.String `tfsdk:"entrypoint"`
@@ -46,6 +47,7 @@ func (d *bundleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				Required:            true,
 				MarkdownDescription: "Handler source or project file. The extension must match target_runtime.",
 			},
+			"include":        schema.SetAttribute{Optional: true, ElementType: types.StringType, MarkdownDescription: "Explicit local files, relative to the handler directory. Only supported for script handlers that allow includes."},
 			"target_runtime": schema.StringAttribute{Required: true, MarkdownDescription: "AWS Lambda runtime identifier. Use the same value as aws_lambda_function.runtime."},
 			"working_directory": schema.StringAttribute{
 				Optional:            true,
@@ -78,7 +80,16 @@ func (d *bundleDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 		return
 	}
 
-	result, err := bundle.Build(ctx, bundle.Request{Session: d.session,
+	var include []string
+	if !config.Include.IsNull() {
+		resp.Diagnostics.Append(config.Include.ElementsAs(ctx, &include, false)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+	result, err := bundle.Build(ctx, bundle.Request{
+		Include:          include,
+		Session:          d.session,
 		Name:             config.Name.ValueString(),
 		TargetRuntime:    config.TargetRuntime.ValueString(),
 		Entrypoint:       config.Entrypoint.ValueString(),

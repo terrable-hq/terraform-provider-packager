@@ -85,3 +85,31 @@ func writeArchive(ctx context.Context, dir, name string, files []File) (Result, 
 	}
 	return Result{ArtifactPath: dest, Size: size, Base64SHA256: base64.StdEncoding.EncodeToString(digest)}, nil
 }
+
+// Collect only regular files from an isolated publish or dependency directory.
+// Host file permissions must not determine the contents of a Lambda ZIP.
+func filesFromDirectory(root, prefix string) ([]File, error) {
+	var files []File
+	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("non-regular build output %q", name)
+		}
+		rel, err := filepath.Rel(root, name)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		files = append(files, File{Path: path.Join(prefix, filepath.ToSlash(rel)), Mode: 0644, Data: data})
+		return nil
+	})
+	return files, err
+}

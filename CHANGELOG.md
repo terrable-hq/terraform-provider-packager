@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Python packaging for `python3.11` `python3.12` `python3.13` `python3.14` `python3.15` with uv for dependencies.
+
 - Restore npm, pnpm and Yarn dependencies during planning. Commit a current
   lockfile when declaring dependencies. Lifecycle scripts are disabled.
 

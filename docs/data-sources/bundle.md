@@ -68,8 +68,12 @@ lockfile for read-only sources. Cargo's build cache is under
 `output_directory/.cargo`. If plan and apply run on separate machines,
 preserve the ZIP at the same path between runners.
 
+See [Python builds](../python.md) for `python3.11` `python3.12` `python3.13` `python3.14` `python3.15`.
+
 ## Arguments
 
+- `include` (optional) is a set of explicit local files for Python. Use paths
+  relative to the handler directory. They retain their paths in the ZIP.
 - `name` (required) sets the artifact filename without the `.zip` extension.
 - `target_runtime` (required) is the Lambda runtime identifier.
 - `entrypoint` (required) selects the handler source file.
