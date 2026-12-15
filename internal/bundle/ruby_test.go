@@ -67,7 +67,7 @@ func TestRubyIntegrationGems(t *testing.T) {
 	}
 	writeSource(t, root, "orders/handler.rb", "require 'mustache'")
 	writeSource(t, root, "vendor/bundle/ruby/3.4.0/gems/old/host.bundle", "stale host binary")
-	const gem = "vendor/bundle/ruby/3.4.0/gems/mustache-1.1.1/lib/mustache.rb"
+	const gem = "vendor/bundle/ruby/3.4.0/gems/mustache-1.1.3/lib/mustache.rb"
 	build := func() []File {
 		t.Helper()
 		files, err := buildRuby(t.Context(), req)
@@ -86,7 +86,7 @@ func TestRubyIntegrationGems(t *testing.T) {
 	if !reflect.DeepEqual(first, build()) {
 		t.Fatal("repeated gem build differs")
 	}
-	writeSource(t, root, "orders/Gemfile", "source 'https://rubygems.org'\ngem 'mustache', '1.0.0'")
+	writeSource(t, root, "orders/Gemfile", "source 'https://rubygems.org'\ngem 'rainbow', '3.1.1'")
 	lock, err := os.ReadFile(filepath.Join(root, "Gemfile.lock"))
 	if err != nil {
 		t.Fatal(err)
