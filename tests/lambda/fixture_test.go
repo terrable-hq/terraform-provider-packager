@@ -1,6 +1,7 @@
 package lambda_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -87,8 +88,13 @@ func TestCopyFixture(t *testing.T) {
 	}
 	root := t.TempDir()
 	copyFixture(t, source, root)
-	if err := fstest.TestFS(os.DirFS(root), "cases.json", "main.tf", "example/go.mod", "example/main.go", "example/.config/settings"); err != nil {
-		t.Fatal(err)
+	// Compare the files we stage. Windows can report different modification
+	// times for the same directory through ReadDir and Stat.
+	for _, name := range []string{"cases.json", "main.tf", "example/go.mod", "example/main.go", "example/.config/settings"} {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil || !bytes.Equal(data, source[name].Data) {
+			t.Fatalf("missing or changed fixture file %s: %v", name, err)
+		}
 	}
 	for _, name := range []string{"example/node_modules", "example/target", "other"} {
 		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
