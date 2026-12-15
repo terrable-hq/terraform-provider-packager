@@ -1,6 +1,6 @@
 # Python Lambda bundles
 
-Use a Python source file as the entrypoint. Its filename becomes the module name at the ZIP root. Set the same runtime on the bundle and the Lambda resource.
+Set `handler` to the Python source path. The default Lambda handler is the filename without `.py` followed by `.handler`, so `api/orders.py` resolves to `orders.handler`. To call a different function, supply the full Lambda handler after `>>`, for example `api/orders.py >> orders.process`.
 
 ```hcl
 locals {
@@ -9,7 +9,7 @@ locals {
 
 data "packager_bundle" "orders" {
   name              = "orders"
-  entrypoint        = "api/orders.py"
+  handler           = "api/orders.py"
   target_runtime    = local.python_runtime
   working_directory = path.root
   include           = ["lib/totals.py", "templates/invoice.json"]
@@ -19,7 +19,7 @@ resource "aws_lambda_function" "orders" {
   function_name    = "orders"
   role             = var.lambda_role_arn
   runtime          = local.python_runtime
-  handler          = "orders.handler"
+  handler          = data.packager_bundle.orders.resolved_handler
   filename         = data.packager_bundle.orders.artifact_path
   source_code_hash = data.packager_bundle.orders.base64sha256
 }

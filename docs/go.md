@@ -1,7 +1,7 @@
 # Go Lambda handlers
 
-Use `provided.al2023` with an entrypoint in a Go `main` package. Packager
-builds the whole directory for Linux x86-64 and writes one executable
+Use `provided.al2023` and set `handler` to a file in a Go `main` package.
+Packager builds the whole directory for Linux x86-64 and writes one executable
 `bootstrap` at the ZIP root. The program must implement the Lambda Runtime
 API. The [example handler](../tests/lambda/golang/main.go) calls
 [`lambda.Start`](https://docs.aws.amazon.com/lambda/latest/dg/golang-handler.html)
@@ -14,8 +14,9 @@ to any required module proxies or private repositories.
 
 ## Example
 
-With the example module in `messages/` and the Packager and AWS providers
-configured, pass the source path to the bundle data source.
+With the example module in `messages/`, pass the source path to Packager.
+Go registers its handler in code, so `resolved_handler` is always `bootstrap`
+and Packager rejects `>>` overrides.
 
 ```hcl
 variable "lambda_role_arn" {
@@ -28,7 +29,7 @@ locals {
 
 data "packager_bundle" "messages" {
   name              = "messages"
-  entrypoint        = "messages/main.go"
+  handler           = "messages/main.go"
   working_directory = path.module
   target_runtime    = local.go_runtime
 }
@@ -37,7 +38,7 @@ resource "aws_lambda_function" "messages" {
   function_name    = "messages"
   role             = var.lambda_role_arn
   runtime          = local.go_runtime
-  handler          = "bootstrap"
+  handler          = data.packager_bundle.messages.resolved_handler
   architectures    = ["x86_64"]
   filename         = data.packager_bundle.messages.artifact_path
   source_code_hash = data.packager_bundle.messages.base64sha256
@@ -47,7 +48,7 @@ resource "aws_lambda_function" "messages" {
 ## Package selection
 
 Packager runs `go list` and `go build` from the directory containing the
-entrypoint. Go resolves the [module and workspace](https://go.dev/ref/mod#workspaces)
+selected file. Go resolves the [module and workspace](https://go.dev/ref/mod#workspaces)
 and downloads dependencies as needed. Keep the selected package in a local
 module. If an active workspace omits it, add the module to the workspace
 or correct the runner's `GOWORK` setting.

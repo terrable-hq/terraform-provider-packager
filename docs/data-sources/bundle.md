@@ -7,10 +7,8 @@ description: |-
 
 # packager_bundle (Data Source)
 
-Builds one AWS Lambda ZIP from the supplied entrypoint and returns its path,
-hash and size. The ZIP uses fixed timestamps and permissions for a stable
-hash given identical compiled contents. Use the same runtime on `packager_bundle`
-and `aws_lambda_function`. Configure the handler on the Lambda resource.
+Builds one AWS Lambda ZIP and returns its path, hash, size and Lambda handler.
+Use the same runtime on `packager_bundle` and `aws_lambda_function`.
 
 ## Example usage
 
@@ -18,7 +16,7 @@ and `aws_lambda_function`. Configure the handler on the Lambda resource.
 data "packager_bundle" "messages" {
   name              = "MailboxMessages"
   target_runtime    = "provided.al2023"
-  entrypoint        = "./api/src/bin/mailbox-messages.rs"
+  handler           = "./api/src/bin/mailbox-messages.rs"
   working_directory = path.root
 }
 
@@ -27,14 +25,43 @@ resource "aws_lambda_function" "messages" {
   role             = aws_iam_role.messages.arn
   filename         = data.packager_bundle.messages.artifact_path
   source_code_hash = data.packager_bundle.messages.base64sha256
-  runtime          = "provided.al2023"
-  handler          = "bootstrap"
+  runtime          = data.packager_bundle.messages.target_runtime
+  handler          = data.packager_bundle.messages.resolved_handler
 }
 ```
 
-For JavaScript or TypeScript, use an entrypoint such as `"./api/messages.ts"`
-that exports `handler`. Set the Lambda resource's `runtime` to your chosen
-Node.js runtime and `handler` to `"index.handler"`.
+## Handler selection
+
+Set `handler` to a source or project path to use Packager's default. To
+override it, append `>>` and the **complete Lambda handler name** inside the
+quoted string. For example, `"api/messages.ts >> index.create"` selects the
+`create` export from the generated `index.js`. Spaces around `>>` are optional.
+Packager reserves `>>` in paths and rejects empty or repeated selectors.
+
+| Source | Default `resolved_handler` | Example after `>>` |
+| --- | --- | --- |
+| JavaScript or TypeScript | `index.handler` | `index.create` |
+| [Python](../python.md) `api/messages.py` | `messages.handler` | `messages.create` |
+| [Ruby](../ruby.md) `api/messages.rb` | `messages.handler` | `messages.create` |
+| [Java](../java.md) `Messages.java` in package `example` | `example.Messages` for a Lambda handler interface | `example.Messages::list` |
+| [.NET](../dotnet.md) library project with assembly `Orders` | `Orders::Orders.Function::FunctionHandler` | `Orders::Api.Messages::List` |
+| .NET executable project | Published assembly name | Assembly name |
+| Standalone C# file | Published assembly name | Overrides unsupported |
+| Rust or [Go](../go.md) | `bootstrap` | Overrides unsupported |
+
+Packager checks the file extension against `target_runtime` and accepts a
+Lambda name of 1–128 characters without whitespace. An override passes
+through unchanged after trimming. Packager does not verify that an export or
+method exists. Use an explicit handler when your code follows a different
+convention.
+
+A selector changes the Lambda configuration only. Concurrent reads of the
+same build inputs can share compilation. With identical ZIP contents and
+the same `name` and output directory, two functions get the same
+`artifact_path` and `base64sha256` even when their handlers differ.
+
+## JavaScript and TypeScript
+
 Embedded esbuild creates a single CommonJS `index.js`
 without requiring Node.js for standalone files. When dependencies are
 declared, put npm, pnpm or Yarn on PATH. A missing lock is generated for
@@ -48,7 +75,9 @@ Builds that emit multiple files fail.
 Use `nodejs22.x`, `nodejs24.x` or `nodejs26.x`. The Lambda target sets
 esbuild syntax compatibility. TypeScript aliases come from `tsconfig.json`.
 
-For Rust, use a `.rs` file that Cargo identifies as a binary target, such as
+## Rust
+
+Use a `.rs` file that Cargo identifies as a binary target, such as
 `src/main.rs`, `src/bin/messages.rs` or a path configured in `[[bin]]`.
 The binary must implement the Lambda Runtime API, typically through
 `lambda_http` or `lambda_runtime`. Install Cargo and run
@@ -77,7 +106,7 @@ inline scripts, and Ruby Gemfiles. Commit these files for repeatable builds
 and read-only checkouts. If an existing lock is stale, update it using the
 project's package manager. Packager leaves existing locks in place.
 
-## Additional entrypoints
+## Additional source types
 
 | Source | Project discovery |
 | --- | --- |
@@ -93,7 +122,7 @@ project's package manager. Packager leaves existing locks in place.
   relative to the handler directory. They retain their paths in the ZIP.
 - `name` (required) sets the artifact filename without the `.zip` extension.
 - `target_runtime` (required) is the Lambda runtime identifier.
-- `entrypoint` (required) selects the handler source file.
+- `handler` (required) selects the source or project path with an optional `>>` override.
 - `working_directory` (optional) resolves relative paths and defaults to
   the Terraform process working directory.
 - `output_directory` (optional) selects the artifact directory and defaults
@@ -101,6 +130,7 @@ project's package manager. Packager leaves existing locks in place.
 
 ## Attributes
 
+- `resolved_handler` is the value for `aws_lambda_function.handler`.
 - `artifact_path` is the absolute path to `<output_directory>/<sha256>/<name>.zip`. Keep each ZIP until all saved plans referencing it have expired.
 - `base64sha256` is the base64-encoded SHA-256 hash of the ZIP.
 - `size` is the artifact size in bytes.

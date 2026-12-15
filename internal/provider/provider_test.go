@@ -42,7 +42,10 @@ func TestBundleDataSourceSchemaContract(t *testing.T) {
 		t.Fatalf("schema returned diagnostics: %v", response.Diagnostics)
 	}
 
-	required := []string{"name", "entrypoint", "target_runtime"}
+	if _, ok := response.Schema.Attributes["entrypoint"]; ok {
+		t.Error("entrypoint was replaced by handler")
+	}
+	required := []string{"name", "handler", "target_runtime"}
 	for _, name := range required {
 		attribute, ok := response.Schema.Attributes[name]
 		if !ok {
@@ -65,9 +68,10 @@ func TestBundleDataSourceSchemaContract(t *testing.T) {
 	}
 
 	computed := map[string]attr.Type{
-		"artifact_path": types.StringType,
-		"base64sha256":  types.StringType,
-		"size":          types.Int64Type,
+		"resolved_handler": types.StringType,
+		"artifact_path":    types.StringType,
+		"base64sha256":     types.StringType,
+		"size":             types.Int64Type,
 	}
 	for name, attribute := range response.Schema.Attributes {
 		if _, expected := computed[name]; attribute.IsComputed() && !expected {

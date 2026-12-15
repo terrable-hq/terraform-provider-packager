@@ -6,17 +6,18 @@ to your NuGet feeds. MSBuild can execute project code. Only plan trusted inputs.
 
 ## Standalone C# file
 
-Use a `.cs` entrypoint for a [file-based Lambda](https://docs.aws.amazon.com/lambda/latest/dg/csharp-handler.html).
+Set `handler` to a `.cs` path for a [file-based Lambda](https://docs.aws.amazon.com/lambda/latest/dg/csharp-handler.html).
 The [example](../tests/lambda/dotnet-file/Messages.cs) declares NuGet
 dependencies with `#:package` directives and registers the handler in code.
-Its Lambda runtime is `dotnet10` and its handler is `Messages`, the executable
-assembly name.
+Use `data.packager_bundle.messages.resolved_handler` on the Lambda resource.
+It resolves to the published assembly name, `Messages`. Standalone files
+reject `>>` overrides.
 
 ```hcl
 data "packager_bundle" "messages" {
   name              = "messages"
   working_directory = path.root
-  entrypoint        = "Messages.cs"
+  handler           = "Messages.cs"
   target_runtime    = "dotnet10"
 }
 ```
@@ -27,23 +28,32 @@ Use a project for code that needs those files.
 
 ## Named project
 
-Give the exact `.csproj` path to publish a project with its referenced libraries.
-The [Orders example](../tests/lambda/dotnet-project/Orders/) includes a sibling
-`Shared` project and exposes two handlers in one ZIP.
+Set `handler` to the exact `.csproj` path. Executable projects default to the
+published assembly name. Library projects default to
+`<Assembly>::<Assembly>.Function::FunctionHandler`.
+
+Append `>>` and the full Lambda handler to select a different class or method.
+The [Orders project](../tests/lambda/dotnet-project/Orders/Orders.csproj)
+references a sibling `Shared` project and exposes
+[`List` and `Create`](../tests/lambda/dotnet-project/Orders/Messages.cs).
 
 ```hcl
 data "packager_bundle" "orders" {
   name              = "orders"
   working_directory = path.root
-  entrypoint        = "Orders/Orders.csproj"
+  handler           = "Orders/Orders.csproj >> Orders::Api.Messages::List"
   target_runtime    = "dotnet10"
 }
-```
 
-Set the Lambda handler to `Orders::Api.Messages::List` or
-`Orders::Api.Messages::Create` on the corresponding Lambda resource. Both can
-use the same `artifact_path` and `base64sha256`. A project that registers its
-own handlers as an executable uses the assembly name alone.
+resource "aws_lambda_function" "orders" {
+  function_name    = "orders"
+  role             = var.lambda_role_arn
+  runtime          = data.packager_bundle.orders.target_runtime
+  handler          = data.packager_bundle.orders.resolved_handler
+  filename         = data.packager_bundle.orders.artifact_path
+  source_code_hash = data.packager_bundle.orders.base64sha256
+}
+```
 
 ## Build output
 

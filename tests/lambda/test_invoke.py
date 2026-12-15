@@ -58,9 +58,11 @@ class InvocationTests(unittest.TestCase):
         case = {
             "files": {"handler": "0644"},
             "image": "public.ecr.aws/lambda/example:1@sha256:" + "a" * 64,
-            "handler": "handler.run",
+            "handler": "./example/handler.py >> handler.run",
+            "expected_handler": "handler.run",
             "language": "example",
         }
         run.return_value.stdout = b'{"statusCode": 200, "body": "wrong"}'
         with self.assertRaisesRegex(ValueError, "unexpected Lambda response"):
             invoke.invoke(self.archive, case)
+        self.assertEqual(run.call_args.args[0][-1], "handler.run")

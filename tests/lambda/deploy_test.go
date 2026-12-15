@@ -28,7 +28,7 @@ func TestDeployLambda(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	handlers := copyFixture(t, os.DirFS("."), root)
+	cases := copyFixture(t, os.DirFS("."), root)
 
 	// Install the provider under test from a private filesystem mirror. The
 	// registry is only used to fetch the pinned AWS provider.
@@ -55,12 +55,12 @@ provider_installation {
 	t.Setenv("CHECKPOINT_DISABLE", "1")
 
 	uploads := t.TempDir()
-	server := httptest.NewServer(lambdaEndpoint(t, uploads, handlers))
+	server := httptest.NewServer(lambdaEndpoint(t, uploads, cases))
 	defer server.Close()
 	t.Setenv("TF_VAR_lambda_endpoint", server.URL)
 	run(t, root, "terraform", "init", "-input=false", "-no-color")
 	run(t, root, "terraform", "plan", "-input=false", "-no-color", "-out=deploy.plan")
-	planned := plannedBundles(t, handlers, run(t, root, "terraform", "show", "-json", "deploy.plan"))
+	planned := plannedBundles(t, cases, run(t, root, "terraform", "show", "-json", "deploy.plan"))
 
 	// The optional regression run intentionally makes another plan before
 	// applying the first. The ordinary host matrix still needs just one apply.
@@ -77,7 +77,7 @@ provider_installation {
 			t.Fatal(err)
 		}
 		run(t, root, "terraform", "plan", "-input=false", "-no-color", "-out=second.plan")
-		latest = plannedBundles(t, handlers, run(t, root, "terraform", "show", "-json", "second.plan"))
+		latest = plannedBundles(t, cases, run(t, root, "terraform", "show", "-json", "second.plan"))
 		if bytes.Equal(planned["NodeMessages"], latest["NodeMessages"]) {
 			t.Fatal("imported file edit did not reach the package")
 		}
@@ -115,15 +115,17 @@ func checkUploads(t *testing.T, uploads, export string, planned map[string][]byt
 
 // Read planned data source outputs before apply, independently of the path
 // layout used by Packager or the filename the AWS provider eventually opens.
-func plannedBundles(t *testing.T, handlers map[string]handler, raw []byte) map[string][]byte {
+func plannedBundles(t *testing.T, cases map[string]deploymentCase, raw []byte) map[string][]byte {
 	t.Helper()
 	var plan struct {
 		Values struct {
 			Outputs map[string]struct {
 				Value map[string]struct {
-					Path string `json:"artifact_path"`
-					Hash string `json:"base64sha256"`
-					Size int64  `json:"size"`
+					Handler         string `json:"handler"`
+					ResolvedHandler string `json:"resolved_handler"`
+					Path            string `json:"artifact_path"`
+					Hash            string `json:"base64sha256"`
+					Size            int64  `json:"size"`
 				} `json:"value"`
 			} `json:"outputs"`
 		} `json:"planned_values"`
@@ -132,14 +134,18 @@ func plannedBundles(t *testing.T, handlers map[string]handler, raw []byte) map[s
 		t.Fatal(err)
 	}
 	bundles := plan.Values.Outputs["bundles"].Value
-	if len(bundles) != len(handlers) {
-		t.Fatalf("plan contains %d bundles, expected %d", len(bundles), len(handlers))
+	if len(bundles) != len(cases) {
+		t.Fatalf("plan contains %d bundles, expected %d", len(bundles), len(cases))
 	}
 	planned := make(map[string][]byte)
-	for name := range handlers {
+	for name, want := range cases {
 		bundle, ok := bundles[name]
 		if !ok || !filepath.IsAbs(bundle.Path) {
 			t.Fatalf("no absolute artifact_path planned for %s", name)
+		}
+		if bundle.Handler != want.Handler || bundle.ResolvedHandler != want.ExpectedHandler {
+			t.Fatalf("%s: planned handler %q resolved to %q, want %q resolved to %q", name,
+				bundle.Handler, bundle.ResolvedHandler, want.Handler, want.ExpectedHandler)
 		}
 		built, err := os.ReadFile(bundle.Path)
 		if err != nil {
@@ -171,7 +177,7 @@ func run(t *testing.T, dir, name string, args ...string) []byte {
 
 // Only the Lambda control plane is stubbed. The Linux job runs the received
 // bytes in the AWS runtime emulator without recompiling or fixing permissions.
-func lambdaEndpoint(t *testing.T, uploads string, handlers map[string]handler) http.Handler {
+func lambdaEndpoint(t *testing.T, uploads string, cases map[string]deploymentCase) http.Handler {
 	configs := make(map[string]map[string]any)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /2015-03-31/functions", func(w http.ResponseWriter, r *http.Request) {
@@ -186,8 +192,8 @@ func lambdaEndpoint(t *testing.T, uploads string, handlers map[string]handler) h
 			return
 		}
 		name := create.FunctionName
-		want, ok := handlers[name]
-		if !ok || create.Runtime != want.Runtime || create.Handler != want.Handler {
+		want, ok := cases[name]
+		if !ok || create.Runtime != want.Runtime || create.Handler != want.ExpectedHandler {
 			t.Errorf("unexpected deployment: %s %s %s", name, create.Runtime, create.Handler)
 			w.WriteHeader(http.StatusBadRequest)
 			return

@@ -5,7 +5,8 @@
 Terrable Packager is an experimental Terraform provider that builds AWS
 Lambda deployment ZIPs. Set `target_runtime` to the same value as the
 Lambda resource's `runtime`. The provider checks the source extension
-against that target. You choose the Lambda handler.
+against that target. Give `handler` a source path and use the returned
+`resolved_handler` on the Lambda resource.
 
 After `terraform init`, a plain `terraform apply` restores dependencies,
 builds the current sources and deploys the resulting ZIP. Install the
@@ -23,9 +24,10 @@ plugins can execute code. Packaging targets Lambda Linux x86-64. Only the runtim
 | [Ruby](docs/ruby.md) `ruby3.3` `ruby3.4` `ruby4.0` | Matching Ruby and Bundler for gems | Handler, explicit includes and pure gems in `vendor/bundle/` |
 | [Go](docs/go.md) `provided.al2023` | Go with CGO disabled | Executable `bootstrap` |
 
-**Migration from 0.3.x.** Supply `target_runtime` on every bundle, including
-Rust. Update callers that construct ZIP paths to read `artifact_path`.
-Keep modules that omit the new input on a compatible provider until updated.
+**Migration from 0.3.x.** Rename `entrypoint` to `handler` and supply
+`target_runtime` on every bundle, including Rust. Read `artifact_path` for
+the ZIP location. If you use a custom handler, append its full Lambda name
+after `>>` before switching the Lambda resource to `resolved_handler`.
 
 ## First apply and dependency locks
 
@@ -61,7 +63,7 @@ variable "node_runtime" {
 
 data "packager_bundle" "hello" {
   name              = "hello"
-  entrypoint        = "src/hello.ts"
+  handler           = "src/hello.ts"
   target_runtime    = var.node_runtime
   working_directory = path.root
 }
@@ -71,11 +73,17 @@ resource "aws_lambda_function" "hello" {
   filename         = data.packager_bundle.hello.artifact_path
   source_code_hash = data.packager_bundle.hello.base64sha256
   runtime          = var.node_runtime
-  handler          = "index.handler"
+  handler          = data.packager_bundle.hello.resolved_handler
 
   # Supply the execution role and other Lambda configuration here.
 }
 ```
+
+Here `src/hello.ts` exports a function called `handler`, so Packager returns
+`index.handler`. For a named export such as `create`, set
+`handler = "src/hello.ts >> index.create"`. Spaces around `>>` are optional.
+The [runtime defaults](docs/data-sources/bundle.md#handler-selection) cover
+all supported languages.
 
 This writes `.terrable/build/<sha256>/hello.zip`. Add `.terrable/` to your project's
 `.gitignore`. To change the destination, set `output_directory` to an absolute
@@ -94,19 +102,19 @@ To run the overlapping-plan deployment check locally, set
 
 ## Rust
 
-Point `entrypoint` at a Cargo binary source. For example:
+Point `handler` at a Cargo binary source.
 
 ```hcl
 data "packager_bundle" "messages" {
   name           = "MailboxMessages"
-  entrypoint     = "./api/src/bin/mailbox-messages.rs"
+  handler        = "./api/src/bin/mailbox-messages.rs"
   target_runtime = "provided.al2023"
 }
 ```
 
-Set `runtime = "provided.al2023"` and
-`handler = "bootstrap"` on the [Lambda resource](docs/data-sources/bundle.md#example-usage)
-and use the default `x86_64` architecture.
+Use `data.packager_bundle.messages.resolved_handler` on the
+[Lambda resource](docs/data-sources/bundle.md#example-usage). This returns
+`bootstrap` for Rust. Use the default `x86_64` architecture.
 
 Install Rust and Cargo in the environment that runs Terraform, including
 inside a Terraform container. Add the Linux target once for that toolchain.
@@ -175,7 +183,8 @@ You only need the ZIP for a saved plan's apply.
 
 ## JavaScript and TypeScript
 
-Export a function named `handler`. A standalone file without declared
+Export `handler` or specify a named export with `>> index.exportName`.
+A standalone file without declared
 dependencies or a lock uses embedded esbuild alone. For managed projects,
 make the chosen package manager available on PATH. A normal Terraform plan
 or apply restores dependencies from a clean checkout in a private workspace.
@@ -237,8 +246,8 @@ and provider compilation.
 
 ### Cross-platform deployment tests
 
-The nine [deployment cases](tests/lambda/cases.json) declare the entrypoint,
-runtime, Lambda handler, pinned emulator image and expected ZIP files for
+The nine [deployment cases](tests/lambda/cases.json) declare the handler expression,
+runtime, expected Lambda handler, pinned emulator image and expected ZIP files for
 each example. Each host runs one Terraform deployment with all cases.
 The AWS provider uses dummy credentials and a local Lambda endpoint.
 Tests check the runtime, handler and architecture, read each planned

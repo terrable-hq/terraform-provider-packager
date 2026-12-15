@@ -1,25 +1,25 @@
 {
   "NodeMessages": {
-    "entrypoint": "./node/handler.ts",
+    "handler": "./node/handler.ts",
     "runtime": "nodejs24.x",
-    "handler": "index.handler",
+    "expected_handler": "index.handler",
     "language": "Node.js",
     "image": "public.ecr.aws/lambda/nodejs:24@sha256:7380429e5d102e165114e712760dca3ed0a6902a5c1a2d6e6b6acd0d4d37e51d",
     "files": {"index.js": "0644"}
   },
   "RustMessages": {
-    "entrypoint": "./rust/src/bin/mailbox-messages.rs",
+    "handler": "./rust/src/bin/mailbox-messages.rs",
     "runtime": "provided.al2023",
-    "handler": "bootstrap",
+    "expected_handler": "bootstrap",
     "language": "Rust",
     "image": "public.ecr.aws/lambda/provided:al2023@sha256:e2f0aab80f2658ad8d031653c809e3789be9991fbbe8d84e3ab2cb7308853d8b",
     "files": {"bootstrap": "0755"},
     "bootstrap": true
   },
   "PythonMessages": {
-    "entrypoint": "./python/messages.py",
+    "handler": "./python/messages.py",
     "runtime": "python3.13",
-    "handler": "messages.handler",
+    "expected_handler": "messages.handler",
     "include": ["lib/formatting.py"],
     "language": "Python",
     "image": "public.ecr.aws/lambda/python:3.13@sha256:5ad20a42fac0bc04ec7d76ba8d60b9bc997c51d9fb852e35d0fd8697af906b0b",
@@ -27,43 +27,43 @@
     "allow_extra_files": true
   },
   "MavenMessages": {
-    "entrypoint": "./maven/orders/src/main/java/example/Messages.java",
+    "handler": "./maven/orders/src/main/java/example/Messages.java >> example.Messages::list",
     "runtime": "java21",
-    "handler": "example.Messages::list",
+    "expected_handler": "example.Messages::list",
     "language": "Java",
     "image": "public.ecr.aws/lambda/java:21@sha256:3e8f7a897671a69d67dba3ce688ade813355112c8629b447dba7a03134bca19d",
     "files": {"lib/orders-1.0.0.jar": "0644", "lib/example.shared-1.0.0.jar": "0644", "lib/org.apache.commons.commons-lang3-3.18.0.jar": "0644"}
   },
   "GradleMessages": {
-    "entrypoint": "./gradle/orders/src/main/java/example/Messages.java",
+    "handler": "./gradle/orders/src/main/java/example/Messages.java",
     "runtime": "java21",
-    "handler": "example.Messages::list",
+    "expected_handler": "example.Messages",
     "language": "Java",
     "image": "public.ecr.aws/lambda/java:21@sha256:3e8f7a897671a69d67dba3ce688ade813355112c8629b447dba7a03134bca19d",
-    "files": {"lib/orders.jar": "0644", "lib/shared.jar": "0644", "lib/commons-lang3-3.18.0.jar": "0644"}
+    "files": {"lib/orders.jar": "0644", "lib/shared.jar": "0644", "lib/commons-lang3-3.18.0.jar": "0644", "lib/aws-lambda-java-core-1.2.3.jar": "0644"}
   },
   "DotnetFileMessages": {
-    "entrypoint": "./dotnet-file/Messages.cs",
+    "handler": "./dotnet-file/Messages.cs",
     "runtime": "dotnet10",
-    "handler": "Messages",
+    "expected_handler": "Messages",
     "language": ".NET",
     "image": "public.ecr.aws/lambda/dotnet:10@sha256:cc3ec55116f45468ca64771985624f03a33e30777ea79d7219db956dfe21ac56",
     "files": {"Messages.dll": "0644", "Messages.deps.json": "0644", "Messages.runtimeconfig.json": "0644", "Amazon.Lambda.RuntimeSupport.dll": "0644"},
     "allow_extra_files": true
   },
   "DotnetProjectMessages": {
-    "entrypoint": "./dotnet-project/Orders/Orders.csproj",
+    "handler": "./dotnet-project/Orders/Orders.csproj >> Orders::Api.Messages::List",
     "runtime": "dotnet10",
-    "handler": "Orders::Api.Messages::List",
+    "expected_handler": "Orders::Api.Messages::List",
     "language": ".NET",
     "image": "public.ecr.aws/lambda/dotnet:10@sha256:cc3ec55116f45468ca64771985624f03a33e30777ea79d7219db956dfe21ac56",
     "files": {"Orders.dll": "0644", "Orders.deps.json": "0644", "Orders.runtimeconfig.json": "0644", "Shared.dll": "0644"},
     "allow_extra_files": true
   },
   "RubyMessages": {
-    "entrypoint": "./ruby/messages.rb",
+    "handler": "./ruby/messages.rb",
     "runtime": "ruby3.4",
-    "handler": "messages.handler",
+    "expected_handler": "messages.handler",
     "include": ["lib/formatting.rb"],
     "language": "Ruby",
     "image": "public.ecr.aws/lambda/ruby:3.4@sha256:7179c3b675217a062a72ab4f72cc6c77e0485d96fd14bc0e053a198bfc47102d",
@@ -71,9 +71,9 @@
     "allow_extra_files": true
   },
   "GoMessages": {
-    "entrypoint": "./golang/main.go",
+    "handler": "./golang/main.go",
     "runtime": "provided.al2023",
-    "handler": "bootstrap",
+    "expected_handler": "bootstrap",
     "language": "Go",
     "image": "public.ecr.aws/lambda/provided:al2023@sha256:e2f0aab80f2658ad8d031653c809e3789be9991fbbe8d84e3ab2cb7308853d8b",
     "files": {"bootstrap": "0755"},

@@ -6,7 +6,7 @@ description: |-
 
 # Terrable Packager Provider
 
-Set `target_runtime` for each entrypoint. Use the same value for your
+Set `target_runtime` for each handler. Use the same value for your
 Lambda resource. Add the default build directory `.terrable/` to
 your project's `.gitignore`.
 
@@ -42,15 +42,17 @@ terraform {
 data "packager_bundle" "handler" {
   name              = "handler"
   target_runtime    = "nodejs24.x"
-  entrypoint        = "src/handler.ts"
+  handler           = "src/handler.ts"
   working_directory = path.root
   output_directory  = ".terrable/build"
 }
 ```
 
 The [bundle data source](data-sources/bundle.md) returns `artifact_path`,
-`base64sha256` and `size`. Use the path as the Lambda resource's `filename`
-and the hash as its `source_code_hash`. Set the Lambda `handler` on its resource.
+`base64sha256`, `size` and `resolved_handler`. On the Lambda resource, use the
+path as `filename`, the hash as `source_code_hash` and `resolved_handler` as
+`handler`. To select a different export, set the bundle's `handler` to
+`"src/handler.ts >> index.create"`.
 
 Packaging runs when Terraform reads the data source, normally during planning.
 Preserve the ZIP at the same path if plan and apply run on separate machines.

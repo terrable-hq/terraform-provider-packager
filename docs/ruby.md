@@ -1,6 +1,6 @@
 # Ruby Lambda bundles
 
-Point `entrypoint` at the Ruby handler file. Set `target_runtime` to the same runtime as the Lambda function.
+Set `handler` to the Ruby source path. The default Lambda handler is the filename without `.rb` followed by `.handler`, so `api/orders/messages.rb` resolves to `messages.handler`. To call a different method, supply the full Lambda handler after `>>`, for example `api/orders/messages.rb >> messages.list`.
 
 ```hcl
 locals {
@@ -9,7 +9,7 @@ locals {
 
 data "packager_bundle" "messages" {
   name              = "messages"
-  entrypoint        = "api/orders/messages.rb"
+  handler           = "api/orders/messages.rb"
   target_runtime    = local.ruby_runtime
   working_directory = path.root
   include           = ["lib/formatting.rb"]
@@ -19,7 +19,7 @@ resource "aws_lambda_function" "messages" {
   function_name    = "messages"
   role             = var.lambda_role_arn
   runtime          = local.ruby_runtime
-  handler          = "messages.handler"
+  handler          = data.packager_bundle.messages.resolved_handler
   filename         = data.packager_bundle.messages.artifact_path
   source_code_hash = data.packager_bundle.messages.base64sha256
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"testing"
 
@@ -21,16 +22,16 @@ import (
 )
 
 type acceptanceFixture struct {
-	target     string
-	directory  string
-	entrypoint string
-	check      resource.CheckResourceAttrWithFunc
+	target    string
+	directory string
+	handler   string
+	check     resource.CheckResourceAttrWithFunc
 }
 
 var nodeFixture = acceptanceFixture{
 	target: "nodejs24.x", directory: "basic",
-	entrypoint: "src/handler.ts",
-	check:      checkNodeArtifact,
+	handler: "src/handler.ts",
+	check:   checkNodeArtifact,
 }
 
 func TestAccBundleDataSourceDefaultOutput(t *testing.T) {
@@ -39,6 +40,60 @@ func TestAccBundleDataSourceDefaultOutput(t *testing.T) {
 
 func TestAccBundleDataSourceCustomOutput(t *testing.T) {
 	testAccBundle(t, nodeFixture, "artifacts/lambda")
+}
+
+func TestAccBundleHandlerSelection(t *testing.T) {
+	if os.Getenv("TF_ACC") != "1" {
+		t.Skip("set TF_ACC=1 to run Terraform acceptance tests")
+	}
+	hideBuildTools(t)
+	root := t.TempDir()
+	source := `export const handler = () => "default", create = () => "create";`
+	if err := os.WriteFile(filepath.Join(root, "messages.ts"), []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	config := fmt.Sprintf(`
+data "packager_bundle" "list" {
+  name              = "messages"
+  target_runtime    = "nodejs24.x"
+  handler           = "messages.ts"
+  working_directory = %[1]q
+}
+
+data "packager_bundle" "create" {
+  name              = "messages"
+  target_runtime    = "nodejs24.x"
+  handler           = "messages.ts >> index.create"
+  working_directory = %[1]q
+}
+`, filepath.ToSlash(root))
+	const list = "data.packager_bundle.list"
+	const create = "data.packager_bundle.create"
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acceptanceProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config:      acceptanceBundleConfig(root, "messages.ts >>", "", "nodejs24.x"),
+				ExpectError: regexp.MustCompile("Invalid Lambda handler"),
+			},
+			{
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(list, "resolved_handler", "index.handler"),
+					resource.TestCheckResourceAttr(create, "handler", "messages.ts >> index.create"),
+					resource.TestCheckResourceAttr(create, "resolved_handler", "index.create"),
+					resource.TestCheckResourceAttrPair(list, "artifact_path", create, "artifact_path"),
+					resource.TestCheckResourceAttrPair(list, "base64sha256", create, "base64sha256"),
+				),
+			},
+			{
+				Config: config,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
+				},
+			},
+		},
+	})
 }
 
 func TestAccBundleDataSourceIgnoresEngineChange(t *testing.T) {
@@ -101,7 +156,7 @@ func TestAccBundleDataSourceFirstLock(t *testing.T) {
 		}
 	}
 	checkBundleAndRepeatPlan(t, root, acceptanceFixture{
-		target: "nodejs24.x", entrypoint: "handler.js", check: checkNodeArtifact,
+		target: "nodejs24.x", handler: "handler.js", check: checkNodeArtifact,
 	}, "")
 	if data, err := os.ReadFile(filepath.Join(root, "package-lock.json")); err != nil || len(data) == 0 {
 		t.Fatalf("expected a generated npm lock: %v", err)
@@ -114,8 +169,8 @@ func TestAccBundleDataSourceFirstLock(t *testing.T) {
 func TestAccBundleDataSourceRust(t *testing.T) {
 	testAccBundle(t, acceptanceFixture{
 		target: "provided.al2023", directory: "rust",
-		entrypoint: "./api/src/bin/mailbox-messages.rs",
-		check:      checkRustArtifact,
+		handler: "./api/src/bin/mailbox-messages.rs",
+		check:   checkRustArtifact,
 	}, "")
 }
 
@@ -137,7 +192,7 @@ func testAccBundle(t *testing.T, fixture acceptanceFixture, outputDirectory stri
 
 func checkBundleAndRepeatPlan(t *testing.T, workingDirectory string, fixture acceptanceFixture, outputDirectory string) {
 	t.Helper()
-	config := acceptanceBundleConfig(workingDirectory, fixture.entrypoint, outputDirectory, fixture.target)
+	config := acceptanceBundleConfig(workingDirectory, fixture.handler, outputDirectory, fixture.target)
 	if outputDirectory == "" {
 		outputDirectory = ".terrable/build"
 	}
@@ -186,7 +241,7 @@ func acceptanceProviderFactories() map[string]func() (tfprotov6.ProviderServer, 
 	}
 }
 
-func acceptanceBundleConfig(workingDirectory, entrypoint, outputDirectory, target string) string {
+func acceptanceBundleConfig(workingDirectory, handler, outputDirectory, target string) string {
 	outputConfiguration := ""
 	if outputDirectory != "" {
 		outputConfiguration = fmt.Sprintf("  output_directory  = %q\n", outputDirectory)
@@ -196,19 +251,20 @@ func acceptanceBundleConfig(workingDirectory, entrypoint, outputDirectory, targe
 data "packager_bundle" "handler" {
   name              = "acceptance"
   target_runtime    = %q
-  entrypoint        = %q
+  handler           = %q
   working_directory = %q
 %s
 }
 
 resource "terraform_data" "bundle" {
   input = {
+    handler       = data.packager_bundle.handler.resolved_handler
     artifact_path = data.packager_bundle.handler.artifact_path
     base64sha256  = data.packager_bundle.handler.base64sha256
     size          = data.packager_bundle.handler.size
   }
 }
-`, target, entrypoint, filepath.ToSlash(workingDirectory), outputConfiguration)
+`, target, handler, filepath.ToSlash(workingDirectory), outputConfiguration)
 }
 
 func acceptanceBundleChecks(dir string, checkArtifact resource.CheckResourceAttrWithFunc) resource.TestCheckFunc {

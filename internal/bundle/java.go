@@ -13,12 +13,51 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"text/scanner"
 )
 
 // The selected module is the only deployment unit. Maven and Gradle decide
 // which sibling projects must be built and what belongs on its runtime classpath.
 type javaProject struct {
 	root, module, tool string
+}
+
+// Lambda's RequestHandler and RequestStreamHandler conventions use the public
+// class name alone. Java packages need not match the source directory layout.
+func defaultJavaHandler(r Request, files []File) (string, error) {
+	source, err := os.Open(r.Entrypoint)
+	if err != nil {
+		return "", err
+	}
+	defer source.Close()
+	var tokens scanner.Scanner
+	tokens.Init(source)
+	tokens.Mode = scanner.ScanIdents | scanner.ScanComments | scanner.SkipComments
+	var name strings.Builder
+	if tokens.Scan() == scanner.Ident && tokens.TokenText() == "package" {
+		for token := tokens.Scan(); token != ';'; token = tokens.Scan() {
+			if token == scanner.EOF {
+				return "", fmt.Errorf("unterminated package declaration in %s", r.Entrypoint)
+			}
+			name.WriteString(tokens.TokenText())
+		}
+		name.WriteByte('.')
+	}
+	name.WriteString(strings.TrimSuffix(filepath.Base(r.Entrypoint), ".java"))
+	handler := name.String()
+	class := strings.ReplaceAll(handler, ".", "/") + ".class"
+	for _, f := range files {
+		jar, err := zip.NewReader(bytes.NewReader(f.Data), int64(len(f.Data)))
+		if err != nil {
+			return "", fmt.Errorf("read %q: %w", f.Path, err)
+		}
+		for _, entry := range jar.File {
+			if entry.Name == class {
+				return handler, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("Java handler class %q for %s is missing from the runtime JARs", handler, r.Entrypoint)
 }
 
 func buildJava(ctx context.Context, req Request) ([]File, error) {
