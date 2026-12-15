@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add .NET packaging for `dotnet10` with .NET 10 SDK.
+
 - Add Java packaging for `java21` `java25` with JDK matching the target plus Maven or Gradle.
 
 - Add Python packaging for `python3.11` `python3.12` `python3.13` `python3.14` `python3.15` with uv for dependencies.

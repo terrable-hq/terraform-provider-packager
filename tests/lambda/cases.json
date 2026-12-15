@@ -41,5 +41,23 @@
     "language": "Java",
     "image": "public.ecr.aws/lambda/java:21@sha256:3e8f7a897671a69d67dba3ce688ade813355112c8629b447dba7a03134bca19d",
     "files": {"lib/orders.jar": "0644", "lib/shared.jar": "0644", "lib/commons-lang3-3.18.0.jar": "0644"}
+  },
+  "DotnetFileMessages": {
+    "entrypoint": "./dotnet-file/Messages.cs",
+    "runtime": "dotnet10",
+    "handler": "Messages",
+    "language": ".NET",
+    "image": "public.ecr.aws/lambda/dotnet:10@sha256:cc3ec55116f45468ca64771985624f03a33e30777ea79d7219db956dfe21ac56",
+    "files": {"Messages.dll": "0644", "Messages.deps.json": "0644", "Messages.runtimeconfig.json": "0644", "Amazon.Lambda.RuntimeSupport.dll": "0644"},
+    "allow_extra_files": true
+  },
+  "DotnetProjectMessages": {
+    "entrypoint": "./dotnet-project/Orders/Orders.csproj",
+    "runtime": "dotnet10",
+    "handler": "Orders::Api.Messages::List",
+    "language": ".NET",
+    "image": "public.ecr.aws/lambda/dotnet:10@sha256:cc3ec55116f45468ca64771985624f03a33e30777ea79d7219db956dfe21ac56",
+    "files": {"Orders.dll": "0644", "Orders.deps.json": "0644", "Orders.runtimeconfig.json": "0644", "Shared.dll": "0644"},
+    "allow_extra_files": true
   }
 }

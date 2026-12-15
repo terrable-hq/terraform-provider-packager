@@ -72,6 +72,8 @@ See [Python builds](../python.md) for `python3.11` `python3.12` `python3.13` `py
 
 See [Java builds](../java.md) for `java21` `java25`.
 
+See [.NET builds](../dotnet.md) for `dotnet10`.
+
 ## Arguments
 
 - `include` (optional) is a set of explicit local files for Python. Use paths
