@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -57,6 +58,11 @@ func (p nodeProject) runManager(ctx context.Context, dir string, action nodeActi
 			args = append(args, "--lockfile-only", "--no-frozen-lockfile")
 		} else {
 			args = append(args, "--frozen-lockfile")
+		}
+		// pnpm's default junction layout on Windows can make the same
+		// project yield different ZIPs in different staging directories.
+		if runtime.GOOS == "windows" {
+			args = append(args, "--config.node-linker=hoisted")
 		}
 	case "yarn":
 		version, err := runTool(ctx, dir, env, "yarn", "--version")
