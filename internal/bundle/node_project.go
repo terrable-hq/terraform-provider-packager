@@ -215,7 +215,9 @@ func discoverNode(r Request) (nodeProject, error) {
 			break
 		}
 	}
-	if !required {
+	// After the last dependency is removed, a lock can still own the
+	// project. Keep stale node_modules out of that build too.
+	if !required && project.lock == "" {
 		return nodeProject{}, nil
 	}
 	if project.manager == "" {
@@ -235,7 +237,7 @@ func discoverNode(r Request) (nodeProject, error) {
 
 // Package managers can prepare git repositories by running a separate pack
 // command, independent of the outer install's lifecycle-script controls.
-var gitSource = regexp.MustCompile(`(?i)(\bgit[+:@]|ssh://|github:|gitlab:|bitbucket:|https?://[^\s"']+\.git\b|\.git#)`)
+var gitSource = regexp.MustCompile(`(?i)(git\+[a-z]+://|git://|ssh://|(?:^|[\s:"'=@])git@[\w.-]+:|(?:github|gitlab|bitbucket):[\w.-]+/|https?://[^\s"']+\.git\b|\.git#)`)
 var githubShorthand = regexp.MustCompile(`(?i)^(?:https?://github\.com/)?[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/?(#.*)?$`)
 
 func (m nodeManifest) hasGitDependency() bool {

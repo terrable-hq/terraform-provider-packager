@@ -34,7 +34,9 @@ func buildRuby(ctx context.Context, req Request) ([]File, error) {
 // FORCE_RUBY_PLATFORM skips platform-specific gems, but some "ruby" gems
 // compile C extensions from source. Reject those before RubyGems builds them.
 const installRubyGems = `
+%w[BUNDLE_ONLY BUNDLE_WITH BUNDLE_BIN].each { |name| ENV.delete(name) }
 require "bundler"
+abort "Packager requires Bundler 2.5.6 or later for isolated locks" if Gem::Version.new(Bundler::VERSION) < Gem::Version.new("2.5.6")
 
 target = ARGV.fetch(0)
 abort "expected Ruby #{target}.x, found #{RUBY_VERSION}" unless RUBY_VERSION.start_with?("#{target}.")
@@ -45,6 +47,7 @@ Gem.pre_install do |installer|
 end
 begin
   definition = Bundler.definition(nil, Pathname.new(ARGV.fetch(1)))
+  abort "custom Gemfile lock paths are unsupported" unless File.expand_path(definition.lockfile.to_s) == File.expand_path(ARGV.fetch(1))
   definition.validate_runtime!
   definition.dependencies.each do |dep|
     abort "expected a registry gem: #{dep.name}" if dep.source && !dep.source.is_a?(Bundler::Source::Rubygems)

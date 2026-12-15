@@ -61,6 +61,14 @@ func TestNodeSharesOnlyUnchangedInstalls(t *testing.T) {
 	if b := build(2); a.Base64SHA256 == b.Base64SHA256 {
 		t.Fatal("stale shared source")
 	}
+	// npm can accept a lock with unused entries. Never fall back to the
+	// checkout's old dependency after removing the final declaration.
+	writeSource(t, root, "package.json", `{"private":true}`)
+	writeSource(t, root, "node_modules/upper-case/index.js", "module.exports = 'obsolete'")
+	writeSource(t, root, "second.ts", "exports.handler = require('upper-case')")
+	if _, err := Build(t.Context(), r); err == nil {
+		t.Fatal("bundled an obsolete local package after removing the last dependency")
+	}
 }
 
 func TestNodeBoundedManagerDiscovery(t *testing.T) {
@@ -88,7 +96,12 @@ func TestNodeBoundedManagerDiscovery(t *testing.T) {
 }
 
 func TestNodeRejectsGitPreparation(t *testing.T) {
-	for _, spec := range []string{"owner/package", "github:owner/package", "git+ssh://host/pkg.git#tag", "https://github.com/example/repo.git", "https://github.com/example/repo#main"} {
+	for _, line := range []string{"simple-git@3.0.0:", "simple-git:", "isomorphic-git@npm:1.0.0"} {
+		if gitSource.MatchString(line) {
+			t.Errorf("registry entry mistaken for Git: %q", line)
+		}
+	}
+	for _, spec := range []string{"owner/package", "github:owner/package", "git+ssh://host/pkg.git#tag", "git@github.com:owner/repo", "git://host/repo", "https://github.com/example/repo.git", "https://github.com/example/repo#main"} {
 		if !(nodeManifest{Dependencies: map[string]string{"module": spec}}).hasGitDependency() {
 			t.Errorf("missed %q", spec)
 		}

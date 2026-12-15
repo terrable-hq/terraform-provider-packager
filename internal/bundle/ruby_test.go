@@ -66,6 +66,7 @@ func TestRubyIntegrationGems(t *testing.T) {
 	}
 	req := scriptRequest(t, "orders/handler.rb", "ruby3.4")
 	root := req.WorkingDirectory
+	t.Setenv("BUNDLE_ONLY", "development")
 	gemfile, err := os.ReadFile("../../tests/lambda/ruby/Gemfile")
 	if err != nil {
 		t.Fatal(err)
@@ -192,5 +193,24 @@ Gem::Package.build(spec, true, false, "vendor/cache/testnative-1.0.gem")
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("native extension build was attempted: %v", err)
+	}
+}
+
+func TestRubyIntegrationRejectsCustomLock(t *testing.T) {
+	if os.Getenv("PACKAGER_INTEGRATION") != "1" {
+		t.Skip("set PACKAGER_INTEGRATION=1 to check Bundler lock paths")
+	}
+	req := scriptRequest(t, "handler.rb", "ruby3.4")
+	writeSource(t, req.WorkingDirectory, "handler.rb", "")
+	// Bundler 4 lets a Gemfile override the lock destination. Older
+	// versions reject the directive when evaluating the Gemfile.
+	writeSource(t, req.WorkingDirectory, "Gemfile", "source 'https://rubygems.org'\nlockfile 'custom.lock'\n")
+	if _, err := buildRuby(t.Context(), req); err == nil {
+		t.Fatal("accepted a redirected lock")
+	}
+	for _, name := range []string{"custom.lock", "Gemfile.lock"} {
+		if _, err := os.Stat(filepath.Join(req.WorkingDirectory, name)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected %s: %v", name, err)
+		}
 	}
 }

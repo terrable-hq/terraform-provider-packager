@@ -175,8 +175,8 @@ You only need the ZIP for a saved plan's apply.
 
 ## JavaScript and TypeScript
 
-Export a function named `handler`. A standalone file with no declared
-dependencies uses embedded esbuild alone. For projects with dependencies,
+Export a function named `handler`. A standalone file without declared
+dependencies or a lock uses embedded esbuild alone. For managed projects,
 make the chosen package manager available on PATH. A normal Terraform plan
 or apply restores dependencies from a clean checkout in a private workspace.
 
@@ -191,7 +191,8 @@ Set `packageManager` in `package.json` to choose the manager explicitly.
 Packager checks workspace membership before using a parent lock. With no
 lock or explicit manager, `pnpm-workspace.yaml` selects pnpm, and `.yarnrc`
 or `.yarnrc.yml` selects Yarn. With no hints, Packager defaults to npm and
-writes `package-lock.json`. Conflicting choices fail planning.
+writes `package-lock.json`. Conflicting choices fail planning. For modern Yarn,
+pin the intended version in `packageManager` so Corepack selects Yarn 3 or 4.
 
 The first resolution runs in a private copy. Packager then installs from the
 lock without changing the project's `node_modules`. Handlers in an unchanged

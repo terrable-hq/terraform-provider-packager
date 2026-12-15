@@ -102,6 +102,15 @@ require("node:assert/strict").deepEqual([handler(3), handler(4)], [true, false])
 			if repeat, err := build(); err != nil || repeat != first {
 				t.Fatalf("build with generated lock: %+v, %v, expected %+v", repeat, err, first)
 			}
+			if tc.project == "yarn-classic" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				writeSource(t, root, ".yarnrc.yml", "nodeLinker: node-modules")
+				if _, err := build(); err == nil || !strings.Contains(err.Error(), "Yarn Classic") {
+					t.Fatalf("expected refusal to create a Classic lock for modern Yarn, got %v", err)
+				}
+			}
 		})
 	}
 }

@@ -72,8 +72,20 @@ func (p nodeProject) runManager(ctx context.Context, dir string, action nodeActi
 		major, _, _ := strings.Cut(strings.TrimSpace(string(version)), ".")
 		switch major {
 		case "1":
+			// Corepack can select Classic when a modern project's
+			// packageManager field is missing. Never write a v1 lock there.
+			if _, err := os.Stat(filepath.Join(dir, ".yarnrc.yml")); err == nil {
+				return fmt.Errorf("Yarn Classic cannot use .yarnrc.yml, set packageManager to your Yarn 3 or 4 version in package.json")
+			}
 			args = []string{"install", "--ignore-scripts", "--non-interactive"}
 			if action == restoreNodeLock {
+				data, err := p.readLock(dir)
+				if err != nil {
+					return err
+				}
+				if bytes.Contains(data, []byte("__metadata:")) {
+					return fmt.Errorf("Yarn Classic cannot use this modern yarn.lock, select Yarn 3 or 4 in packageManager")
+				}
 				args = append(args, "--frozen-lockfile")
 			}
 		case "3", "4":

@@ -31,7 +31,7 @@ The ZIP contains `messages.rb` at its root and `lib/formatting.rb` alongside it,
 
 Packager searches for `Gemfile` starting beside the handler, stopping at the first match or at `working_directory` inclusive. Two handlers may therefore share `api/Gemfile`. A new `api/orders/Gemfile` takes precedence for orders and gets its own lockfile. An absolute handler outside `working_directory` only uses a Gemfile beside that handler.
 
-If no Gemfile applies, Packager copies the script and includes without running Ruby. Otherwise, install the target Ruby major and minor version with Bundler on the Terraform runner. The tests use Ruby 3.4 with Bundler 2.6.9.
+If no Gemfile applies, Packager copies the script and includes without running Ruby. Otherwise, install the target Ruby major and minor version with Bundler 2.5.6 or later on the Terraform runner. Use the standard Gemfile.lock path. Custom lock paths in the Gemfile are unsupported. The tests use Ruby 3.4 with Bundler 2.6.9.
 
 On the first plan or apply without a lockfile, Bundler resolves dependencies for the generic `ruby` platform and installs them in a fresh staging directory. After a successful install, Packager creates `Gemfile.lock` beside the selected Gemfile. This requires a writable directory. Commit the generated lock with your Gemfile so other runners use the same versions.
 
