@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,11 +24,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check VERSION against the previous main commit and protected tags
+      - name: Check VERSION and protected tags
         id: plan
         env:
           BASE_SHA: ${{ github.event.before }}
-        run: python3 scripts/release_version.py "$BASE_SHA" >> "$GITHUB_OUTPUT"
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            python3 scripts/release_version.py --manual >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/release_version.py "$BASE_SHA" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: ./.github/actions/build-archives
         if: steps.plan.outputs.version != ''

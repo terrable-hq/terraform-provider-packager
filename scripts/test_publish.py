@@ -77,12 +77,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertCountEqual(re.findall(r"^  ([\w-]+):$", jobs, re.M), ["build", "publish", "verify"])
         self.assertNotIn("ci.yml", self.release)
 
-    def test_only_a_version_change_builds_and_publishes_on_main(self):
-        self.assertNotIn("workflow_dispatch", self.release)
+    def test_release_planning_is_limited_to_main_and_explicit_manual_recovery(self):
+        self.assertIn("\n  workflow_dispatch:", self.release)
         self.assertIn("github.ref == 'refs/heads/main'", self.build)
         self.assertIn(f"github.repository == '{REPO}'", self.build)
+        self.assertIn('if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]', self.build)
+        self.assertIn("scripts/release_version.py --manual", self.build)
         self.assertIn("BASE_SHA: ${{ github.event.before }}", self.build)
         self.assertIn('scripts/release_version.py "$BASE_SHA"', self.build)
+
+    def test_only_a_planned_release_builds_and_publishes(self):
         for step in ("uses: ./.github/actions/build-archives", "name: Collect release assets", "id: upload"):
             self.assertIn(f"{step}\n        if: steps.plan.outputs.version != ''", self.build)
         self.assertIn("    needs: build\n    if: needs.build.outputs.version != ''", self.publish)

@@ -13,12 +13,21 @@
    planned version. Click **Review deployments**, select **publish** and
    click **Approve and deploy**. Follow **verify** through the Registry install.
 
-Only an increase to `VERSION` between the before and after commits of a
-push to protected `main` starts publication. With an unchanged version,
-the workflow stops before setting up Go or building any packages.
-Deleting the file or reformatting it without increasing the version fails
-validation. A reserved tag can be ahead of the last successful release.
-Choose a higher version instead of reusing it on a new commit.
+For automatic releases, the workflow compares `VERSION` before and after
+the push to `main`. With an unchanged version, it stops before setting up
+Go or building any packages. Deleting the file or reformatting it without
+increasing the version fails validation.
+
+## Publish an untagged version already on main
+
+If the original run stopped before tagging, open [Actions → Release](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/release.yml)
+and click **Run workflow**. Select `main` and start the run. This builds
+the current commit on `main`, including any changes since the version bump.
+Review the commit and version before approving **publish**.
+
+Manual runs read `VERSION` from the commit and require a version higher
+than every existing release tag. If the tag was already reserved, retry
+the failed jobs on the original run or choose a higher version in a PR.
 
 ## When two PRs choose the same version
 
@@ -42,7 +51,7 @@ invoke all three hosts' ZIPs in the emulators. The PR also tests the
 provider archives in **Release snapshot**.
 
 [Release](.github/workflows/release.yml) trusts the checks completed before
-merge. When `VERSION` increases on `main`, a single Linux runner builds all
+merge. For a planned release, a single Linux runner builds all
 six provider archives from the merged commit. It uses the same
 [archive build](.github/actions/build-archives/action.yml) as the PR, with
 GoReleaser v2.18.0, a local tag, read-only permissions, no signing credentials
@@ -111,7 +120,7 @@ make release-snapshot
 
 - **Build or signing failed.** No new remote tag was created. Fix the
   issue and retry the failed jobs on that run. If a code change is needed,
-  increment `VERSION` again in the fixing PR.
+  merge the fix and manually run **Release** from the updated `main`.
 - **Tag reserved, upload failed.** Retry the same run. The publisher accepts
   its lightweight tag only at the original SHA. An existing draft blocks the
   retry. Inspect it and remove only an incomplete, unpublished draft before

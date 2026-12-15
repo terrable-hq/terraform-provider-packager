@@ -1,10 +1,14 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 from release_version import plan
+
+
+PLANNER = Path(__file__).resolve().with_name("release_version.py")
 
 
 class ReleaseVersionTests(unittest.TestCase):
@@ -44,6 +48,27 @@ class ReleaseVersionTests(unittest.TestCase):
         self.git("tag", "v0.3.1")
         self.commit("changed", "main.go")
         self.assertEqual(plan(bump), "")
+
+    def test_manual_run_can_release_the_current_untagged_version(self):
+        bump = self.commit("0.4.0\n")
+        self.commit("new workflow", "release.yml")
+        self.assertEqual(plan(bump), "")
+        command = [sys.executable, str(PLANNER), "--manual"]
+        self.assertEqual(subprocess.check_output(command, text=True), "version=0.4.0\n")
+        self.git("tag", "v0.4.0")
+        retry = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(retry.returncode, 0)
+        self.assertIn("existing tag v0.4.0", retry.stderr)
+
+    def test_manual_run_requires_a_valid_version_above_all_tags(self):
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            plan(None)
+        self.commit("0.4.0-preview")
+        with self.assertRaisesRegex(ValueError, "MAJOR"):
+            plan(None)
+        self.commit("0.2.9")
+        with self.assertRaisesRegex(ValueError, "existing tag"):
+            plan(None)
 
     def test_two_prs_propose_the_same_version(self):
         base = self.commit("0.3.0\n")
