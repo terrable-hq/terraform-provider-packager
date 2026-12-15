@@ -1,10 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-- **Breaking.** Rename the bundle input `entrypoint` to `handler`. Supply a
-  path for the runtime default or append `>>` and the full Lambda handler
+These changes are relative to `0.2.0`. The `v0.3.0` tag was reserved, and
+neither `0.3.0` nor `0.3.1` was published.
+
+### Breaking changes
+
+- Rename the bundle input `entrypoint` to `handler`. Supply a source path
+  for the runtime default or append `>>` and the full Lambda handler
   name. Pass `resolved_handler` to `aws_lambda_function.handler`.
+- Set `target_runtime` on every bundle to match the Lambda runtime. For
+  JavaScript and TypeScript, this sets esbuild's syntax target.
+- Remove the deprecated `rolldown_path` argument.
+- Use the returned `artifact_path`. The ZIP now lives under a SHA-256
+  directory so a subsequent plan cannot overwrite a saved package.
+  Preserve that path between plan and apply.
+
+### Runtime and dependency support
+
+- Build Rust Lambda handlers directly from Cargo binary sources, including
+  workspace members and explicit `[[bin]]` paths. Package a static Linux x86-64
+  executable as `bootstrap` for `provided.al2023`.
+- Honour Rust project and workspace build settings, including target-specific
+  linkers, while keeping the deployment target fixed to Linux x86-64 musl.
 - Add Python handlers with Linux wheels, Java with Maven and Gradle, standalone
   and project-based .NET handlers, Ruby with Bundler and Go with CGO disabled.
 - Use `include` to select helpers and assets relative to Python and Ruby handlers.
@@ -12,31 +31,10 @@
 - Create missing Node.js, uv project, inline Python script and Ruby lockfiles
   on the first plan or apply. Commit them to share the resolved versions.
   Existing locks stay frozen.
-- **Breaking.** Supply `target_runtime` on all bundles. Node.js uses the
-  selected Lambda target. The provider no longer derives a minimum version
-  from `engines.node`. Rust requires `provided.al2023`.
-- **Breaking.** Use the returned `artifact_path`. The ZIP now lives under a
-  SHA-256 directory so a subsequent plan cannot overwrite a saved package.
-  Preserve that path between plan and apply.
 
-## 0.3.1
+### Builds and releases
 
-The `v0.3.0` tag was reserved without a published release. This release
-includes the following changes since `0.2.0`.
-
-- Use the nearest `package.json` file's `engines.node` range to target Node
-  syntax for JavaScript and TypeScript. Existing projects with a minimum
-  version may see a new ZIP hash. Invalid ranges fail the build.
-- Honour Rust project and workspace build settings, including target-specific
-  linkers, while keeping the deployment target fixed to Linux x86-64 musl.
-- Build Rust Lambda handlers directly from Cargo binary sources, including
-  workspace members and explicit `[[bin]]` paths. Package a static Linux x86-64
-  executable as `bootstrap` for `provided.al2023`.
-- Keep the existing `packager_bundle` outputs for all languages. Terrable or
-  the calling Lambda resource sets the runtime and handler.
-- Test Cargo package selection, failed builds, executable ZIP permissions and
-  repeat Terraform plans alongside the existing Node.js coverage.
-- Test Rust deployments from Windows, macOS and Ubuntu. Capture the AWS
+- Test Lambda deployments from Windows, macOS and Ubuntu. Capture the AWS
   provider's Lambda upload locally and invoke each ZIP on Linux x86-64 in CI.
 - Update `golang.org/x/net` to 0.65.0 for HTTP/2 and hostname handling
   security fixes. Building Packager now requires Go 1.26.12 or later.
