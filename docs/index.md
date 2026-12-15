@@ -12,24 +12,19 @@ your project's `.gitignore`.
 
 ## Requirements
 
-JavaScript and TypeScript use embedded esbuild for the requested Node.js
-runtime. Packager installs declared dependencies using npm, pnpm or Yarn and a matching lockfile. The ZIP contains
-CommonJS `index.js`.
+Packaging targets Linux x86-64. Install the tools for your handlers on the
+Terraform runner. Plan only trusted projects because build tools can execute
+code. A fresh apply restores dependencies and builds your current code.
 
-Rust uses the project's Cargo release profile to build a static Linux
-x86-64 `bootstrap` executable.
-Install Cargo and the `x86_64-unknown-linux-musl` Rust target where Terraform
-runs. Point `entrypoint` at a Cargo binary source such as
-`./api/src/bin/mailbox-messages.rs`. Only plan trusted projects because
-Cargo can download dependencies and execute build scripts during planning.
-
-See [Python](python.md) for `python3.11` `python3.12` `python3.13` `python3.14` `python3.15` using uv for dependencies.
-
-See [Java](java.md) for `java21` `java25` using JDK matching the target plus Maven or Gradle.
-
-See [.NET](dotnet.md) for `dotnet10` using .NET 10 SDK.
-
-See [Ruby](ruby.md) for `ruby3.3` `ruby3.4` `ruby4.0` using Matching Ruby and Bundler for gems.
+| Handler | Target runtime | Build requirements |
+| --- | --- | --- |
+| JavaScript or TypeScript | `nodejs22.x`, `nodejs24.x`, `nodejs26.x` | Embedded esbuild. Use npm, pnpm or Yarn with a lockfile for dependencies. |
+| Rust | `provided.al2023` | Cargo with the `x86_64-unknown-linux-musl` target |
+| [Python](python.md) | `python3.11` through `python3.15` | uv for dependencies |
+| [Java](java.md) | `java21`, `java25` | Matching JDK and Maven or Gradle |
+| [.NET](dotnet.md) | `dotnet10` | .NET 10 SDK |
+| [Ruby](ruby.md) | `ruby3.3`, `ruby3.4`, `ruby4.0` | Matching Ruby and Bundler for gems |
+| [Go](go.md) | `provided.al2023` | Go with CGO disabled |
 
 ## Example usage
 

@@ -102,3 +102,22 @@ func TestCopyFixture(t *testing.T) {
 		}
 	}
 }
+
+// Both Rust and Go use provided.al2023. Count actual fixture projects, not
+// distinct runtime strings, so dropping a case cannot silently reduce coverage.
+func TestDeploymentCasesCoverEveryProject(t *testing.T) {
+	projects := map[string]bool{}
+	for _, h := range copyFixture(t, os.DirFS("."), t.TempDir()) {
+		project, _, _ := strings.Cut(path.Clean(h.Entrypoint), "/")
+		projects[project] = true
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && e.Name() != "__pycache__" && !projects[e.Name()] {
+			t.Errorf("missing deployment case for project %s", e.Name())
+		}
+	}
+}
