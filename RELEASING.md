@@ -8,16 +8,26 @@
 2. Check the PR's **Release snapshot** job. It compares the merge result
    with the base commit and checks the version against existing protected
    tags. A version change builds and tests all six versioned archives.
-3. Merge into `main`. Open the **CI** run for that push. When GitHub asks
-   for a deployment review, confirm the commit and planned version, then
-   approve **publish**. The workflow creates the tag and publishes the
-   signed packages. Follow **verify** through the Registry install.
+3. Merge into `main`. Open the [Release run](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/release.yml)
+   for that push. When **Prepare release** finishes, confirm the commit and
+   planned version. Click **Review deployments**, select **publish** and
+   click **Approve and deploy**. Follow **verify** through the Registry install.
 
-Only a change to `VERSION` between the before and after commits of a push
-to protected `main` starts publication. Other changes still run ordinary CI
-and a snapshot. Deleting the file or reformatting it without increasing the
-version fails validation. A reserved tag can be ahead of the last successful
-release. Choose a higher version instead of reusing it on a new commit.
+For automatic releases, the workflow compares `VERSION` before and after
+the push to `main`. With an unchanged version, it stops before setting up
+Go or building any packages. Deleting the file or reformatting it without
+increasing the version fails validation.
+
+## Publish an untagged version already on main
+
+If the original run stopped before tagging, open [Actions → Release](https://github.com/terrable-hq/terraform-provider-packager/actions/workflows/release.yml)
+and click **Run workflow**. Select `main` and start the run. This builds
+the current commit on `main`, including any changes since the version bump.
+Review the commit and version before approving **publish**.
+
+Manual runs read `VERSION` from the commit and require a version higher
+than every existing release tag. If the tag was already reserved, retry
+the failed jobs on the original run or choose a higher version in a PR.
 
 ## When two PRs choose the same version
 
@@ -32,22 +42,27 @@ publishing, or set a higher version such as `0.4.1` to release the second
 change. Keep **Require branches to be up to date before merging** enabled
 on `main` so an old green check cannot authorise a stale merge.
 
-## What CI publishes
+## What runs on PRs and on main
 
-[CI](.github/workflows/ci.yml) runs the shared checks once. Windows, macOS and
+[CI](.github/workflows/ci.yml) runs on pull requests. Windows, macOS and
 Linux each run the builder and Terraform acceptance tests and deploy every
-[Lambda case](tests/lambda/cases.json) to a local endpoint. All three hosts'
-uploaded ZIPs must pass the Linux emulator checks before publication.
+[Lambda case](tests/lambda/cases.json) to a local endpoint. Linux runners
+invoke all three hosts' ZIPs in the emulators. The PR also tests the
+provider archives in **Release snapshot**.
 
-GoReleaser v2.18.0 uses a local tag to build archives on a runner with read-only
-permissions, no signing credentials and no restored Go cache. The publisher
-uses the same tested archives, selected by artifact ID within that run.
+[Release](.github/workflows/release.yml) trusts the checks completed before
+merge. For a planned release, a single Linux runner builds all
+six provider archives from the merged commit. It uses the same
+[archive build](.github/actions/build-archives/action.yml) as the PR, with
+GoReleaser v2.18.0, a local tag, read-only permissions, no signing credentials
+and no restored Go cache. The release runs independently of CodeQL.
 
-[Release](.github/workflows/release.yml) runs on a separate runner without a
-checkout. It verifies filenames and hashes, signs the checksum file with GPG
-and verifies the detached signature. Before writing, it checks all published
+After approval, **publish** runs on a separate runner without a checkout.
+It downloads the archives by artifact ID from the same run, verifies filenames
+and hashes, signs the checksum file with GPG and verifies the detached
+signature. Before writing, it checks all published
 GitHub releases by numeric version, including plain version tags historically
-marked as prereleases on GitHub. It creates the protected tag at the tested
+marked as prereleases on GitHub. It creates the protected tag at the merged
 commit and publishes the following assets through a GitHub release.
 
 - Six ZIPs for Linux, macOS and Windows on AMD64 and ARM64
@@ -105,7 +120,7 @@ make release-snapshot
 
 - **Build or signing failed.** No new remote tag was created. Fix the
   issue and retry the failed jobs on that run. If a code change is needed,
-  increment `VERSION` again in the fixing PR.
+  merge the fix and manually run **Release** from the updated `main`.
 - **Tag reserved, upload failed.** Retry the same run. The publisher accepts
   its lightweight tag only at the original SHA. An existing draft blocks the
   retry. Inspect it and remove only an incomplete, unpublished draft before

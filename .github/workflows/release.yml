@@ -1,55 +1,93 @@
 name: Release
 
-# Called only after the main push has passed CI with a changed VERSION.
 on:
-  workflow_call:
-    inputs:
-      version:
-        type: string
-        required: true
-      artifact_id:
-        type: string
-        required: true
-    secrets:
-      GPG_PRIVATE_KEY:
-        required: true
-      PASSPHRASE:
-        required: true
-      RELEASE_APP_PRIVATE_KEY:
-        required: true
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# Recheck published versions under the lock, even on a retry.
-concurrency:
-  group: packager-release
-  queue: max
-
 jobs:
+  build:
+    name: Prepare release
+    if: github.repository == 'terrable-hq/terraform-provider-packager' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check VERSION and protected tags
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            python3 scripts/release_version.py --manual >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/release_version.py "$BASE_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: ./.github/actions/build-archives
+        if: steps.plan.outputs.version != ''
+        with:
+          version: ${{ steps.plan.outputs.version }}
+
+      - name: Collect release assets
+        if: steps.plan.outputs.version != ''
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        shell: bash
+        run: |
+          prefix="terraform-provider-packager_$VERSION"
+          mkdir "$RUNNER_TEMP/release-assets"
+          cp dist/"${prefix}"_*.zip "dist/${prefix}_SHA256SUMS" "$RUNNER_TEMP/release-assets/"
+          cp terraform-registry-manifest.json "$RUNNER_TEMP/release-assets/${prefix}_manifest.json"
+
+      - name: Save archives for this main commit
+        id: upload
+        if: steps.plan.outputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   publish:
-    if: >-
-      github.repository == 'terrable-hq/terraform-provider-packager' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    if: needs.build.outputs.version != ''
+    # Serialize tag creation and recheck published versions under the lock.
+    concurrency:
+      group: packager-release
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Only this job reads the environment's signing keys and App credentials.
     environment: publish
     env:
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ needs.build.outputs.version }}
       GH_REPO: ${{ github.repository }}
 
     # Never check out the repository or execute built binaries on this runner.
     steps:
       - name: Require a single artifact ID
         env:
-          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
         shell: bash
         run: '[[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]'
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ inputs.artifact_id }}
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: release-assets
           merge-multiple: true
           digest-mismatch: error
@@ -143,7 +181,7 @@ jobs:
                          check=True)
 
   verify:
-    needs: publish
+    needs: [build, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -156,5 +194,5 @@ jobs:
           terraform_wrapper: false
       - name: Verify public provider installation
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: bash scripts/verify_registry.sh "$VERSION"
