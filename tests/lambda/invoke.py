@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -72,9 +73,7 @@ def invoke(archive, case):
         return expected
 
 
-def run(directory, cases):
-    if not cases:
-        raise ValueError("no deployment cases")
+def run_image(directory, cases):
     failures = 0
     for name, case in cases.items():
         start = time.monotonic()
@@ -84,6 +83,20 @@ def run(directory, cases):
         except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
             print(f"{name}: {exc}", file=sys.stderr)
             failures += 1
+    return failures
+
+
+def run(directory, cases):
+    if not cases:
+        raise ValueError("no deployment cases")
+    # Pull different runtimes concurrently. Cases sharing an image reuse its
+    # layers but still run in separate containers with their own ZIPs.
+    by_image = {}
+    for name, case in cases.items():
+        by_image.setdefault(case.get("image"), {})[name] = case
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        jobs = [pool.submit(run_image, directory, group) for group in by_image.values()]
+        failures = sum(job.result() for job in jobs)
     return int(failures > 0)
 
 
