@@ -111,7 +111,7 @@ func TestPythonIntegrationLinuxWheels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	elf := scriptContents(t, files, "orjson/orjson.cpython-313-x86_64-linux-gnu.so")
+	elf := scriptContents(t, files, "ujson.cpython-313-x86_64-linux-gnu.so")
 	if !bytes.HasPrefix(elf, []byte("\x7fELF")) {
 		t.Fatal("expected Linux ELF extension")
 	}
@@ -125,7 +125,7 @@ func TestPythonIntegrationLinuxWheels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scriptContents(t, files, "orjson/orjson.cpython-312-x86_64-linux-gnu.so")
+	scriptContents(t, files, "ujson.cpython-312-x86_64-linux-gnu.so")
 }
 
 func TestPythonIntegrationLockedDependencies(t *testing.T) {
