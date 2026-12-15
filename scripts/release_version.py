@@ -1,4 +1,4 @@
-"""Plan a release from a VERSION change or an explicit request for the current version."""
+"""Check the VERSION change on the tested commit, including multi-commit pushes."""
 import re
 import subprocess
 import sys
@@ -22,9 +22,7 @@ def number(version):
 
 
 def plan(base, pr_head=None):
-    # Only an explicit manual run may release an unchanged, untagged VERSION.
-    manual = base is None
-    previous = None if manual else git("ls-tree", base, "--", "VERSION")
+    previous = git("ls-tree", base, "--", "VERSION")
     current = git("ls-tree", "HEAD", "--", "VERSION")
     if current == previous:
         # Git can merge two identical bumps without a conflict. Check whether
@@ -47,8 +45,7 @@ def plan(base, pr_head=None):
                 if VERSION.fullmatch(tag[1:])]
     if versions:
         latest = max(versions, key=number)
-        if (not manual and version == latest
-                and git("rev-parse", "refs/tags/v" + latest) == git("rev-parse", "HEAD")):
+        if version == latest and git("rev-parse", "refs/tags/v" + latest) == git("rev-parse", "HEAD"):
             return version  # Retry a failed publication on its original commit.
         if number(version) <= number(latest):
             raise ValueError(f"VERSION must exceed existing tag v{latest}")
@@ -57,7 +54,6 @@ def plan(base, pr_head=None):
 
 if __name__ == "__main__":
     try:
-        version = plan(None) if sys.argv[1:] == ["--manual"] else plan(*sys.argv[1:])
-        print("version=" + version)
+        print("version=" + plan(*sys.argv[1:]))
     except ValueError as error:
         sys.exit(str(error))

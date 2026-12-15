@@ -301,7 +301,5 @@ on the PR. After merging, open the [Release run](https://github.com/terrable-hq/
 for that commit on `main`. Once the packages are built, approve the **publish**
 deployment. GitHub Actions tags the commit, publishes the signed provider
 packages and checks installation from the Terraform Registry.
-An ordinary push with no `VERSION` change stops after the version check.
-To publish an untagged version already on `main`, use **Run workflow** on
-the Release page and select `main`.
+If `VERSION` is unchanged, the release workflow stops after the version check.
 See [RELEASING.md](RELEASING.md) for setup, checks and recovery.
