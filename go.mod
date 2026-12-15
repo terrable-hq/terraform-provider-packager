@@ -2,6 +2,10 @@ module github.com/terrable-hq/terraform-provider-packager
 
 go 1.26.12
 
+// npm, pnpm and Yarn create Windows junctions for linked packages. Embedded
+// esbuild follows them when os.Lstat reports ModeSymlink.
+godebug winsymlink=0
+
 require (
 	github.com/evanw/esbuild v0.28.2
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
