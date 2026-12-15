@@ -148,7 +148,7 @@ func hideBuildTools(t *testing.T) {
 
 func acceptanceProviderFactories() map[string]func() (tfprotov6.ProviderServer, error) {
 	return map[string]func() (tfprotov6.ProviderServer, error){
-		"packager": providerserver.NewProtocol6WithError(New("acceptance")()),
+		"packager": providerserver.NewProtocol6WithError(New("acceptance", nil)()),
 	}
 }
 

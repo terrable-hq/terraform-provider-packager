@@ -1,0 +1,12 @@
+{
+  "name": "fixture-pnpm",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@10.32.1",
+  "scripts": {
+    "postinstall": "node -e \"require('node:fs').writeFileSync(process.env.PACKAGER_INSTALL_MARKER, 'project'); process.exit(1)\""
+  },
+  "workspaces": [
+    "packages/*"
+  ]
+}

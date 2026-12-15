@@ -1,3 +1,5 @@
+import { upperCase } from "upper-case";
+
 export function message(method, path) {
-  return `${method} ${path} from Node.js`;
+  return `${upperCase(method)} ${path} from Node.js`;
 }

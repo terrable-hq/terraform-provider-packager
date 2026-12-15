@@ -36,7 +36,10 @@ For JavaScript or TypeScript, use an entrypoint such as `"./api/messages.ts"`
 that exports `handler`. Set the Lambda resource's `runtime` to your chosen
 Node.js runtime and `handler` to `"index.handler"`.
 Embedded esbuild creates a single CommonJS `index.js`
-without requiring Node.js. Install imported dependencies before planning.
+without requiring Node.js for standalone files. When dependencies are
+declared, put npm, pnpm or Yarn on PATH and commit the matching lockfile.
+Packager installs from that lock in a private workspace during planning.
+Installation scripts are always disabled. A missing or stale lock fails planning.
 Node built-ins stay external. Native addons and additional assets are unsupported.
 Builds that emit multiple files fail.
 

@@ -13,7 +13,7 @@ your project's `.gitignore`.
 ## Requirements
 
 JavaScript and TypeScript use embedded esbuild for the requested Node.js
-runtime. Install imported packages before planning. The ZIP contains
+runtime. Packager installs declared dependencies using npm, pnpm or Yarn and a matching lockfile. The ZIP contains
 CommonJS `index.js`.
 
 Rust uses the project's Cargo release profile to build a static Linux

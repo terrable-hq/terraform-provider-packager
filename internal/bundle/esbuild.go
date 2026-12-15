@@ -10,8 +10,8 @@ import (
 	"github.com/evanw/esbuild/pkg/api"
 )
 
-// buildNode uses embedded esbuild and never invokes Node.js, npm or plugins.
-func buildNode(ctx context.Context, r Request) ([]File, error) {
+// bundleNode uses embedded esbuild and never invokes Node.js, npm or plugins.
+func bundleNode(ctx context.Context, r Request) ([]File, error) {
 	entrypoint, workingDirectory, outputDirectory := r.Entrypoint, r.WorkingDirectory, r.OutputDirectory
 	engines := []api.Engine{{Name: api.EngineNode, Version: runtimeVersion(r.TargetRuntime)}}
 	outputFile := filepath.Join(outputDirectory, "index.js")

@@ -1,0 +1,13 @@
+{
+  "name": "fixture-npm",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "npm@11.16.0",
+  "scripts": {
+    "postinstall": "node -e \"require('node:fs').writeFileSync(process.env.PACKAGER_INSTALL_MARKER, 'project'); process.exit(1)\""
+  },
+  "dependencies": {
+    "is-odd": "3.0.1",
+    "install-trap": "file:./trap"
+  }
+}

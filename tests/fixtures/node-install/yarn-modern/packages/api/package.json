@@ -1,0 +1,12 @@
+{
+  "name": "api",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "postinstall": "node -e \"require('node:fs').writeFileSync(process.env.PACKAGER_INSTALL_MARKER, 'workspace'); process.exit(1)\""
+  },
+  "dependencies": {
+    "install-trap": "file:./trap",
+    "is-odd": "3.0.1"
+  }
+}
