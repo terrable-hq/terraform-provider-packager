@@ -105,14 +105,21 @@ jobs:
           ruby-version: '3.4'
           bundler: '2.6.9'
 
-      # Each package has its own process and temporary fixtures. Overlap the
-      # builders and acceptance tests with the AWS provider's Lambda waiters.
       - name: Test builders, Terraform repeat plans and Lambda deployments
+        shell: bash
         env:
           PACKAGER_INTEGRATION: '1'
           TF_ACC: '1'
           PACKAGER_LAMBDA_ZIPS: ${{ runner.temp }}/lambda-zips
-        run: go test -p 3 ./internal/bundle ./internal/provider ./tests/lambda -count=1 -v -timeout=15m
+        run: |
+          # Windows benefits from overlapping the AWS provider's waits with
+          # builder tests. Other hosts saw little gain or slower builds.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            go test -p 3 ./internal/bundle ./internal/provider ./tests/lambda -count=1 -v -timeout=15m
+          else
+            go test ./internal/bundle ./internal/provider -count=1 -v -timeout=15m
+            go test ./tests/lambda -count=1 -v -timeout=15m
+          fi
 
       - name: Save the exact ZIPs received by the local Lambda endpoint
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
