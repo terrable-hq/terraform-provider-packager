@@ -3,7 +3,6 @@ package lambda_test
 import (
 	"bytes"
 	"crypto/sha256"
-	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -15,15 +14,8 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 )
-
-//go:embed main.tf node rust/Cargo.toml rust/Cargo.lock rust/src
-var fixture embed.FS
-
-var handlers = map[string]struct{ runtime, handler string }{
-	"NodeMessages": {"nodejs24.x", "index.handler"},
-	"RustMessages": {"provided.al2023", "bootstrap"},
-}
 
 // Use the host's actual provider executable, Terraform and AWS provider. Capture
 // what the AWS provider sends to Lambda, including how it read the local path.
@@ -36,9 +28,7 @@ func TestDeployLambda(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	if err := os.CopyFS(root, fixture); err != nil {
-		t.Fatal(err)
-	}
+	handlers := copyFixture(t, os.DirFS("."), root)
 
 	// Install the provider under test from a private filesystem mirror. The
 	// registry is only used to fetch the pinned AWS provider.
@@ -65,19 +55,12 @@ provider_installation {
 	t.Setenv("CHECKPOINT_DISABLE", "1")
 
 	uploads := t.TempDir()
-	server := httptest.NewServer(lambdaEndpoint(t, uploads))
+	server := httptest.NewServer(lambdaEndpoint(t, uploads, handlers))
 	defer server.Close()
 	t.Setenv("TF_VAR_lambda_endpoint", server.URL)
 	run(t, root, "terraform", "init", "-input=false", "-no-color")
 	run(t, root, "terraform", "plan", "-input=false", "-no-color", "-out=deploy.plan")
-	planned := make(map[string][]byte)
-	for name := range handlers {
-		built, err := os.ReadFile(filepath.Join(root, ".terrable", "build", name+".zip"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		planned[name] = built
-	}
+	planned := plannedBundles(t, handlers, run(t, root, "terraform", "show", "-json", "deploy.plan"))
 
 	run(t, root, "terraform", "apply", "-input=false", "-no-color", "deploy.plan")
 	for name, built := range planned {
@@ -97,18 +80,65 @@ provider_installation {
 	}
 }
 
-func run(t *testing.T, dir, name string, args ...string) {
+// Read planned data source outputs before apply, independently of the path
+// layout used by Packager or the filename the AWS provider eventually opens.
+func plannedBundles(t *testing.T, handlers map[string]handler, raw []byte) map[string][]byte {
+	t.Helper()
+	var plan struct {
+		Values struct {
+			Outputs map[string]struct {
+				Value map[string]struct {
+					Path string `json:"artifact_path"`
+					Hash string `json:"base64sha256"`
+					Size int64  `json:"size"`
+				} `json:"value"`
+			} `json:"outputs"`
+		} `json:"planned_values"`
+	}
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	bundles := plan.Values.Outputs["bundles"].Value
+	if len(bundles) != len(handlers) {
+		t.Fatalf("plan contains %d bundles, expected %d", len(bundles), len(handlers))
+	}
+	planned := make(map[string][]byte)
+	for name := range handlers {
+		bundle, ok := bundles[name]
+		if !ok || !filepath.IsAbs(bundle.Path) {
+			t.Fatalf("no absolute artifact_path planned for %s", name)
+		}
+		built, err := os.ReadFile(bundle.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(built)
+		if bundle.Hash != base64.StdEncoding.EncodeToString(sum[:]) || bundle.Size != int64(len(built)) {
+			t.Fatalf("%s: ZIP does not match planned hash and size", name)
+		}
+		planned[name] = built
+	}
+	return planned
+}
+
+func run(t *testing.T, dir, name string, args ...string) []byte {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), name, args...)
 	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%s: %v\n%s", cmd, err, out)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	start := time.Now()
+	out, err := cmd.Output()
+	t.Logf("%s %s took %s", name, args[0], time.Since(start).Round(time.Millisecond))
+	if err != nil {
+		t.Fatalf("%s: %v\n%s\n%s", cmd, err, out, stderr.String())
 	}
+	return out
 }
 
 // Only the Lambda control plane is stubbed. The Linux job runs the received
 // bytes in the AWS runtime emulator without recompiling or fixing permissions.
-func lambdaEndpoint(t *testing.T, uploads string) http.Handler {
+func lambdaEndpoint(t *testing.T, uploads string, handlers map[string]handler) http.Handler {
 	configs := make(map[string]map[string]any)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /2015-03-31/functions", func(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +154,7 @@ func lambdaEndpoint(t *testing.T, uploads string) http.Handler {
 		}
 		name := create.FunctionName
 		want, ok := handlers[name]
-		if !ok || create.Runtime != want.runtime || create.Handler != want.handler {
+		if !ok || create.Runtime != want.Runtime || create.Handler != want.Handler {
 			t.Errorf("unexpected deployment: %s %s %s", name, create.Runtime, create.Handler)
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -162,7 +192,7 @@ func lambdaEndpoint(t *testing.T, uploads string) http.Handler {
 		w.WriteHeader(http.StatusBadRequest)
 	})
 
-	// Terraform can deploy the two functions concurrently.
+	// Terraform can deploy the functions concurrently.
 	var lock sync.Mutex
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lock.Lock()

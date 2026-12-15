@@ -34,9 +34,12 @@ on `main` so an old green check cannot authorise a stale merge.
 
 ## What CI publishes
 
-[CI](.github/workflows/ci.yml) runs tests, Terraform acceptance checks and
-Node.js and Rust deployment and invocation checks across the build hosts. GoReleaser
-v2.18.0 uses a local tag to build archives on a runner with read-only
+[CI](.github/workflows/ci.yml) runs the shared checks once. Windows, macOS and
+Linux each run the builder and Terraform acceptance tests and deploy every
+[Lambda case](tests/lambda/cases.json) to a local endpoint. All three hosts'
+uploaded ZIPs must pass the Linux emulator checks before publication.
+
+GoReleaser v2.18.0 uses a local tag to build archives on a runner with read-only
 permissions, no signing credentials and no restored Go cache. The publisher
 uses the same tested archives, selected by artifact ID within that run.
 

@@ -32,27 +32,11 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
 
-      # Node executes the generated handler in the runtime smoke test only.
-      # JavaScript/TypeScript bundling tests run with an empty PATH.
-      - name: Set up Node.js for runtime smoke test
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-
-      - name: Install Rust target for Lambda builds
-        run: rustup target add x86_64-unknown-linux-musl
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        with:
-          terraform_version: 1.14.6
-          terraform_wrapper: false
-
-      - name: Run CI checks
-        run: make ci
+      - name: Run checks shared by all hosts
+        run: make ci-checks
 
   lambda-package:
-    name: Package Node.js and Rust on ${{ matrix.host }}
+    name: Package Lambda functions on ${{ matrix.host }}
     strategy:
       fail-fast: false
       matrix:
@@ -77,16 +61,21 @@ jobs:
           terraform_version: 1.14.6
           terraform_wrapper: false
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
       - name: Install Rust target for Lambda builds
         run: rustup target add x86_64-unknown-linux-musl
 
-      - name: Test Node and Rust project configuration and repeat plans
+      - name: Test builders and Terraform repeat plans
         env:
           PACKAGER_INTEGRATION: '1'
           TF_ACC: '1'
-        run: go test ./internal/bundle ./internal/provider -run '^Test(Node|Rust|AccBundleDataSource)' -count=1 -v
+        run: go test ./internal/bundle ./internal/provider -count=1 -v
 
-      - name: Apply both handlers with the AWS provider against a local Lambda endpoint
+      - name: Apply all handlers with the AWS provider against a local Lambda endpoint
         env:
           PACKAGER_LAMBDA_ZIPS: ${{ runner.temp }}/lambda-zips
         run: go test ./tests/lambda -count=1 -v -timeout=15m
@@ -101,7 +90,7 @@ jobs:
           retention-days: 1
 
   lambda-invoke:
-    name: Invoke Node.js and Rust ZIPs from ${{ matrix.host }} on Linux
+    name: Invoke Lambda ZIPs from ${{ matrix.host }} on Linux
     needs: lambda-package
     strategy:
       fail-fast: false
@@ -115,20 +104,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download both deployment ZIPs
-        id: download
+      - name: Download deployment ZIPs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lambda-${{ matrix.host }}
           path: deployment
 
-      - name: Invoke the Node.js handler in the Lambda runtime emulator
-        run: bash tests/lambda/invoke.sh node deployment/NodeMessages.zip
-
-      - name: Invoke the Rust handler in the Lambda runtime emulator
-        # Report both results even if the Node.js invocation failed.
-        if: ${{ !cancelled() && steps.download.outcome == 'success' }}
-        run: bash tests/lambda/invoke.sh rust deployment/RustMessages.zip
+      - name: Check and invoke every deployment in its pinned Lambda emulator
+        run: python3 tests/lambda/invoke.py deployment
 
   release-snapshot:
     name: Release snapshot

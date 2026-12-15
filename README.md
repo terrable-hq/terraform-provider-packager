@@ -195,37 +195,34 @@ an update after changing only `engines.node`, and empty repeat plans.
 Run `make ci` for the local test suite, formatting, race detection, `go vet`
 and provider compilation.
 
-### Cross-platform Node.js and Rust deployment tests
+### Cross-platform deployment tests
 
-On Windows, macOS and Ubuntu, CI packages a [TypeScript handler that imports
-JavaScript](tests/lambda/node) and a [Rust handler](tests/lambda/rust) in
-one Terraform plan. Each host applies the saved plan with the real AWS
-provider and dummy credentials. A local test server checks both Lambda
-`CreateFunction` requests, including the runtime, handler and architecture.
-Each uploaded ZIP must match the planned ZIP byte for byte.
+The [deployment cases](tests/lambda/cases.json) declare the entrypoint,
+runtime, Lambda handler, pinned emulator image and expected ZIP files for
+each example. Each host runs one Terraform deployment with all cases.
+The AWS provider uses dummy credentials and a local Lambda endpoint.
+Tests check the runtime, handler and architecture, read each planned
+artifact path and compare the ZIP bytes, hash and size with the upload.
 
-Linux x86-64 runners check each ZIP's contents and permissions, then invoke
-the captured handlers in the Node.js 24 and AL2023 Lambda runtime emulators.
-Both must respond to the same HTTP event with status 200 and the expected
-method, path and runtime name. These tests create no resources in AWS.
+Linux runners check the permissions and invoke every uploaded ZIP unchanged.
+Each handler must respond to the same HTTP event with status 200 and the
+expected method, path and language. These tests create no AWS resources.
 
-To capture both uploads locally, install the development tools above and run
-the following from the repository root. Terraform and Cargo need network
-access to fetch the AWS provider and the fixture's locked dependencies.
+To capture the uploads locally, install the development tools and allow
+network access for the AWS provider and the fixture dependencies.
 
 ```powershell
 $env:PACKAGER_LAMBDA_ZIPS = Join-Path $env:TEMP "packager-zips"
 go test ./tests/lambda -count=1 -v -timeout=15m
 ```
 
-On macOS or Linux, you can also invoke both handlers using Docker with Linux
+On macOS or Linux, you can also invoke all handlers using Docker with Linux
 x86-64 support, Python 3 and `unzip`.
 
 ```shell
 export PACKAGER_LAMBDA_ZIPS="$(mktemp -d)"
 go test ./tests/lambda -count=1 -v -timeout=15m
-bash tests/lambda/invoke.sh node "$PACKAGER_LAMBDA_ZIPS/NodeMessages.zip"
-bash tests/lambda/invoke.sh rust "$PACKAGER_LAMBDA_ZIPS/RustMessages.zip"
+python3 tests/lambda/invoke.py "$PACKAGER_LAMBDA_ZIPS"
 ```
 
 ### Try an unreleased provider

@@ -1,0 +1,19 @@
+{
+  "NodeMessages": {
+    "entrypoint": "./node/handler.ts",
+    "runtime": "nodejs24.x",
+    "handler": "index.handler",
+    "language": "Node.js",
+    "image": "public.ecr.aws/lambda/nodejs:24@sha256:7380429e5d102e165114e712760dca3ed0a6902a5c1a2d6e6b6acd0d4d37e51d",
+    "files": {"index.js": "0644"}
+  },
+  "RustMessages": {
+    "entrypoint": "./rust/src/bin/mailbox-messages.rs",
+    "runtime": "provided.al2023",
+    "handler": "bootstrap",
+    "language": "Rust",
+    "image": "public.ecr.aws/lambda/provided:al2023@sha256:e2f0aab80f2658ad8d031653c809e3789be9991fbbe8d84e3ab2cb7308853d8b",
+    "files": {"bootstrap": "0755"},
+    "bootstrap": true
+  }
+}
