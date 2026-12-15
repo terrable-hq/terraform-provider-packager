@@ -27,6 +27,8 @@ See [Python](python.md) for `python3.11` `python3.12` `python3.13` `python3.14` 
 
 See [Java](java.md) for `java21` `java25` using JDK matching the target plus Maven or Gradle.
 
+See [.NET](dotnet.md) for `dotnet10` using .NET 10 SDK.
+
 ## Example usage
 
 ```terraform
